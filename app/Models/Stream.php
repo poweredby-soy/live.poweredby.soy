@@ -82,6 +82,13 @@ class Stream extends Model
             ->where(fn ($q) => $q->whereNull('views_checked_at')->orWhere('views_checked_at', '<', now()->subHour()));
     }
 
+    /** Streams of channels currently listed in config. */
+    #[Scope]
+    protected function ofFollowedChannels(Builder $query): void
+    {
+        $query->whereIn('channel_id', Channel::followed()->select('id'));
+    }
+
     /** Streams whose status can still change and so need polling. */
     #[Scope]
     protected function tracked(Builder $query): void

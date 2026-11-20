@@ -20,7 +20,7 @@ class DashboardController extends Controller
     {
         $tz = config('streams.timezone');
 
-        $channels = Channel::query()
+        $channels = Channel::followed()
             ->whereNotNull('youtube_id')
             ->orderBy('id')
             ->with(['liveStream', 'nextStream', 'lastStream'])
@@ -68,6 +68,7 @@ class DashboardController extends Controller
         // in that minute (two passes can land in one), then sum across channels.
         $peak = ViewerSnapshot::query()
             ->join('streams', 'streams.id', '=', 'viewer_snapshots.stream_id')
+            ->whereIn('streams.channel_id', $channelIds)
             ->where('captured_at', '>=', $start)
             ->get(['streams.channel_id', 'viewer_snapshots.viewers', 'viewer_snapshots.captured_at'])
             ->toBase()

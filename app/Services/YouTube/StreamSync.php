@@ -5,11 +5,14 @@ namespace App\Services\YouTube;
 use App\Enums\StreamStatus;
 use App\Models\Channel;
 use App\Models\Stream;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 /**
- * One sync pass: make sure configured channels are resolved, look for new
+ * One sync pass: make sure configured channels are resolved (backfilling
+ * new ones), look for new
  * streams in each channel's uploads, then refresh every upcoming or live
  * stream and record a viewer snapshot for those that are live. Recently
  * ended streams get their total views refreshed hourly.
@@ -36,8 +39,8 @@ class StreamSync
 
         $candidateIds = $channels
             ->flatMap(fn (Channel $channel) => $this->unseenVideoIds($channel))
-            ->merge(Stream::tracked()->pluck('video_id'))
-            ->merge(Stream::viewsDue()->pluck('video_id'))
+            ->merge(Stream::ofFollowedChannels()->tracked()->pluck('video_id'))
+            ->merge(Stream::ofFollowedChannels()->viewsDue()->pluck('video_id'))
             ->unique()
             ->values();
 
@@ -46,8 +49,8 @@ class StreamSync
         return new SyncResult(
             channels: $channels->count(),
             videosChecked: $candidateIds->count(),
-            live: Stream::where('status', StreamStatus::Live)->count(),
-            upcoming: Stream::upcoming()->count(),
+            live: Stream::ofFollowedChannels()->where('status', StreamStatus::Live)->count(),
+            upcoming: Stream::ofFollowedChannels()->upcoming()->count(),
             snapshots: $snapshots,
         );
     }
@@ -61,7 +64,7 @@ class StreamSync
      */
     public function pollLive(): int
     {
-        $ids = Stream::where('status', StreamStatus::Live)->pluck('video_id')->all();
+        $ids = Stream::ofFollowedChannels()->where('status', StreamStatus::Live)->pluck('video_id')->all();
 
         return $ids === [] ? 0 : $this->refresh($ids);
     }
@@ -141,12 +144,55 @@ class StreamSync
         return $stream;
     }
 
-    /** @return Collection<int, Channel> */
+    /**
+     * Make sure every handle in config has a resolved channel. A channel seen
+     * for the first time gets its past streams backfilled straight away.
+     *
+     * @return Collection<int, Channel>
+     */
     private function resolveChannels(): Collection
     {
-        Channel::whereNull('youtube_id')->each(fn (Channel $channel) => $this->resolve($channel));
+        foreach (config('streams.channels') as $handle) {
+            $handle = Str::start(trim($handle), '@');
+            $channel = Channel::whereRaw('lower(handle) = ?', [Str::lower($handle)])->first()
+                ?? Channel::create(['handle' => $handle]);
 
-        return Channel::whereNotNull('uploads_playlist_id')->get();
+            if ($channel->youtube_id === null && $this->resolve($channel)) {
+                $this->backfill($channel, now()->subMonths(config('streams.backfill_months')));
+            }
+        }
+
+        return Channel::followed()->whereNotNull('uploads_playlist_id')->get();
+    }
+
+    /**
+     * Record a channel's ended streams since $since with their total views.
+     * Costs about 2 units per 50 uploads.
+     *
+     * @return array{checked: int, added: int, updated: int}
+     */
+    public function backfill(Channel $channel, CarbonInterface $since): array
+    {
+        $ids = $this->youtube->videoIdsSince($channel->uploads_playlist_id, $since);
+        $added = $updated = 0;
+
+        foreach ($this->youtube->videos($ids) as $video) {
+            if (! $video->isLivestream) {
+                $this->markNotAStream($video->id);
+
+                continue;
+            }
+
+            // Live and upcoming streams are the regular sync's job.
+            if ($video->status() !== StreamStatus::Ended) {
+                continue;
+            }
+
+            Stream::where('video_id', $video->id)->exists() ? $updated++ : $added++;
+            $this->record($channel, $video);
+        }
+
+        return ['checked' => count($ids), 'added' => $added, 'updated' => $updated];
     }
 
     /**

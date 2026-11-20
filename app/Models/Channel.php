@@ -4,10 +4,14 @@ namespace App\Models;
 
 use App\Enums\StreamStatus;
 use Database\Factories\ChannelFactory;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class Channel extends Model
 {
@@ -21,6 +25,15 @@ class Channel extends Model
         'title',
         'thumbnail_url',
     ];
+
+    /** Channels listed in config('streams.channels'). Handles are case-insensitive on YouTube. */
+    #[Scope]
+    protected function followed(Builder $query): void
+    {
+        $handles = array_map(fn (string $h) => Str::lower(Str::start(trim($h), '@')), config('streams.channels'));
+
+        $query->whereIn(DB::raw('lower(handle)'), $handles);
+    }
 
     /** @return HasMany<Stream, $this> */
     public function streams(): HasMany

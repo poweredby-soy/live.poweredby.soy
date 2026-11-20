@@ -21,7 +21,7 @@ class GrowthStats
         $from = $now->subYear();
 
         /** @var Collection<int, Stream> $streams */
-        $streams = Stream::query()
+        $streams = Stream::ofFollowedChannels()
             ->where('started_at', '>=', $from->utc())
             ->orderBy('started_at')
             ->get(['started_at', 'ended_at', 'total_views']);

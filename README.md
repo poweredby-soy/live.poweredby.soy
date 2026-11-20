@@ -15,7 +15,8 @@ The page updates itself every 15 seconds without reloading.
    create an **API key** (restrict it to that API).
 2. `cp .env.example .env` and set `YOUTUBE_API_KEY`.
 3. `composer install && npm ci && npm run build && php artisan key:generate && php artisan migrate`
-4. Follow channels, then `php artisan streams:sync` once to check it works.
+4. `php artisan streams:sync` once: it looks up the channels in
+   `config/streams.php` and backfills their past streams.
 5. Cron, so the scheduler runs the full sync every 2 minutes and the live
    viewer poll every 30 seconds:
 
@@ -25,11 +26,23 @@ The page updates itself every 15 seconds without reloading.
 
 ## Channels
 
+The streamers are listed in `config/streams.php`:
+
+```php
+'channels' => [
+    '@VeganPixieWarrior',
+    '@ThatChipGuy',
+    // ...
+],
 ```
-php artisan streams:add @SomeChannel      # checks the handle exists on YouTube
-php artisan streams:remove @SomeChannel   # also deletes its recorded history
-php artisan streams:channels              # list, with a quota estimate
-```
+
+To add one, add its YouTube handle and deploy. The next sync looks it up
+and backfills its last 12 months of streams (`backfill_months`). To remove
+one, delete the line: it leaves the board, but its recorded history stays
+in the database in case it comes back.
+
+`php artisan streams:channels` shows each configured channel's status and
+the expected quota use.
 
 ## Past streams
 
@@ -39,10 +52,12 @@ and average viewers only exist from when tracking started. Total views
 
 ```
 php artisan streams:backfill --months=12            # all channels
-php artisan streams:backfill --channel=@SomeChannel # e.g. after streams:add
+php artisan streams:backfill --channel=@SomeChannel # one channel
 ```
 
-It costs about 2 units per 50 uploads. The regular sync keeps refreshing
+New channels are backfilled automatically on their first sync; run this
+to go further back or refresh old view counts. It costs about 2 units per
+50 uploads. The regular sync keeps refreshing
 total views hourly for streams that ended in the last 7 days.
 
 ## Quota

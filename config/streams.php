@@ -3,6 +3,26 @@
 return [
 
     /*
+    | The streamers on the board, by YouTube handle. Add one here and the
+    | next sync looks it up and backfills its past streams. Remove one and
+    | it leaves the board, but its recorded history is kept.
+    */
+    'channels' => [
+        '@VeganPixieWarrior',
+        '@ThatChipGuy',
+        '@alex.activism',
+        '@The40yearoldVegan',
+        '@itsmelandstevelive',
+        '@b12babe',
+        '@DieRadikaleVeganerin',
+    ],
+
+    /*
+    | How far back a newly added channel's streams are backfilled.
+    */
+    'backfill_months' => 12,
+
+    /*
     | Timezone used to bucket viewer history into days and to show times.
     */
     'timezone' => env('STREAMS_TIMEZONE', 'Europe/Amsterdam'),

@@ -14,6 +14,15 @@ class DashboardTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Every channel a test creates is on the board.
+        config(['streams.channels' => []]);
+        Channel::created(fn (Channel $channel) => config()->push('streams.channels', $channel->handle));
+    }
+
     public function test_it_shows_live_channels_schedule_and_growth(): void
     {
         $pixie = Channel::factory()->create(['handle' => '@pixie', 'title' => 'Pixie']);

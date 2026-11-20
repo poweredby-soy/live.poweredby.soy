@@ -20,7 +20,7 @@ class StreamSyncTest extends TestCase
     {
         parent::setUp();
 
-        config(['services.youtube.key' => 'test-key']);
+        config(['services.youtube.key' => 'test-key', 'streams.channels' => ['@pixie']]);
         Channel::factory()->unresolved()->create(['handle' => '@pixie']);
     }
 
@@ -54,6 +54,7 @@ class StreamSyncTest extends TestCase
 
     public function test_regular_uploads_are_only_checked_once(): void
     {
+        Channel::sole()->update(['youtube_id' => 'UCpixie', 'uploads_playlist_id' => 'UUpixie']);
         $this->fakeYouTube(playlist: ['upload1'], videos: [['id' => 'upload1', 'snippet' => ['title' => 'Recipe']]]);
 
         $this->artisan('streams:sync');
@@ -109,35 +110,50 @@ class StreamSyncTest extends TestCase
         $this->assertSame(0, $stream->snapshots()->count());
     }
 
-    public function test_add_command_resolves_and_rejects_unknown_handles(): void
+    public function test_a_channel_added_to_config_is_resolved_and_backfilled_on_the_next_sync(): void
     {
-        Http::fake(['www.googleapis.com/youtube/v3/channels*' => Http::sequence()
-            ->push(['items' => [[
+        Channel::sole()->update(['youtube_id' => 'UCpixie', 'uploads_playlist_id' => 'UUpixie']);
+        config(['streams.channels' => ['@pixie', 'NewOne']]);
+
+        Http::fake([
+            'www.youtube.com/feeds/videos.xml*' => Http::response($this->feedXml([])),
+            'www.googleapis.com/youtube/v3/channels*' => Http::response(['items' => [[
                 'id' => 'UCnew',
                 'snippet' => ['title' => 'New One', 'thumbnails' => []],
                 'contentDetails' => ['relatedPlaylists' => ['uploads' => 'UUnew']],
-            ]]])
-            ->push(['items' => []]),
+            ]]]),
+            'www.googleapis.com/youtube/v3/playlistItems*' => Http::response(['items' => [
+                ['contentDetails' => ['videoId' => 'old1', 'videoPublishedAt' => now()->subMonths(3)->toIso8601String()]],
+            ]]),
+            'www.googleapis.com/youtube/v3/videos*' => Http::response(['items' => [
+                $this->video('old1', started: '-3 months', ended: '-3 months', views: 777),
+            ]]),
         ]);
 
-        $this->artisan('streams:add', ['handle' => 'NewOne'])->assertSuccessful();
-        $this->assertDatabaseHas('channels', ['handle' => '@NewOne', 'youtube_id' => 'UCnew']);
+        $this->artisan('streams:sync')->assertSuccessful();
 
-        $this->artisan('streams:add', ['handle' => '@Nobody'])->assertFailed();
-        $this->assertDatabaseMissing('channels', ['handle' => '@Nobody']);
+        $channel = Channel::firstWhere('handle', '@NewOne');
+        $this->assertSame('UCnew', $channel->youtube_id);
+        $this->assertSame(777, $channel->streams()->sole()->total_views);
     }
 
-    public function test_remove_command_deletes_channel_and_history(): void
+    public function test_a_channel_removed_from_config_is_hidden_but_keeps_its_history(): void
     {
         $channel = Channel::sole();
-        Stream::factory()->for($channel)->create();
+        $channel->update(['youtube_id' => 'UCpixie', 'uploads_playlist_id' => 'UUpixie', 'title' => 'Pixie']);
+        Stream::factory()->for($channel)->live()->create(['video_id' => 'live1', 'title' => 'Still on air']);
+        config(['streams.channels' => []]);
 
-        $this->artisan('streams:remove', ['handle' => 'pixie'])
-            ->expectsConfirmation('Delete @pixie and its 1 recorded streams and viewer history?', 'yes')
-            ->assertSuccessful();
+        $this->fakeYouTube(playlist: ['live1'], videos: [$this->video('live1', started: '-1 hour', viewers: 5)]);
+        $this->artisan('streams:sync');
+        $this->artisan('streams:poll-live');
 
-        $this->assertDatabaseCount('channels', 0);
-        $this->assertDatabaseCount('streams', 0);
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'youtube/v3/videos'));
+        $this->assertDatabaseHas('streams', ['video_id' => 'live1']);
+        $this->get('/')->assertOk()->assertDontSee('Still on air');
+
+        config(['streams.channels' => ['@PIXIE']]); // handles match case-insensitively
+        $this->get('/')->assertSee('Still on air');
     }
 
     public function test_backfill_records_past_streams_with_views_and_stops_at_cutoff(): void

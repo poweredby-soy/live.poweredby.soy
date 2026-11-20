@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Channel;
 use App\Models\Stream;
 use App\Models\ViewerSnapshot;
 use Carbon\CarbonImmutable;
@@ -59,6 +60,7 @@ class ViewerHistory
 
         ViewerSnapshot::query()
             ->join('streams', 'streams.id', '=', 'viewer_snapshots.stream_id')
+            ->whereIn('streams.channel_id', Channel::followed()->select('id'))
             ->where('captured_at', '>=', $from->utc())
             ->get(['streams.channel_id', 'viewer_snapshots.viewers', 'viewer_snapshots.captured_at'])
             ->groupBy(fn ($row) => $row->channel_id.'|'.$index($row->captured_at))
@@ -69,7 +71,7 @@ class ViewerHistory
                 $series[$channelId]['average'][$week] = (int) round($rows->avg('viewers'));
             });
 
-        Stream::query()
+        Stream::ofFollowedChannels()
             ->where('started_at', '>=', $from->utc())
             ->get(['channel_id', 'started_at', 'ended_at', 'total_views'])
             ->each(function (Stream $stream) use (&$series, $init, $index) {
