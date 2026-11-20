@@ -1,4 +1,6 @@
-# Vegan streams
+# live.poweredby.soy
+
+Live at **https://live.poweredby.soy**
 
 A one-screen board for a group of vegan YouTube streamers: who's live, the
 combined audience right now, what's scheduled, and how the group's streaming

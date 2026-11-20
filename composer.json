@@ -1,9 +1,14 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "laravel/laravel",
+    "name": "poweredby-soy/live.poweredby.soy",
     "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
-    "keywords": ["laravel", "framework"],
+    "description": "A live board for a group of vegan YouTube streamers: who is live, the combined audience, and how the group has grown.",
+    "keywords": [
+        "vegan",
+        "youtube",
+        "livestream",
+        "laravel"
+    ],
     "license": "MIT",
     "require": {
         "php": "^8.3",

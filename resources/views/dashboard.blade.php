@@ -151,10 +151,13 @@
             @empty
                 <p class="text-sm text-neutral-600">Nothing scheduled.</p>
             @endforelse
-            <p class="flex items-center gap-1.5 pt-2 text-[10px] uppercase tracking-[0.3em] text-neutral-600">
-                <span class="size-1.5 rounded-full bg-lime-400" data-pulse></span>
-                <span data-updated>Updated {{ $lastSync?->diffForHumans() ?? 'never' }}</span>
-            </p>
+            <footer class="flex items-center justify-between gap-3 pt-2 text-[10px] uppercase tracking-[0.3em] text-neutral-600">
+                <p class="flex items-center gap-1.5">
+                    <span class="size-1.5 rounded-full bg-lime-400" data-pulse></span>
+                    <span data-updated>Updated {{ $lastSync?->diffForHumans() ?? 'never' }}</span>
+                </p>
+                <a href="{{ config('streams.repository') }}" target="_blank" rel="noopener" class="hover:text-neutral-300">Source on GitHub</a>
+            </footer>
         </div>
     </section>
 </body>

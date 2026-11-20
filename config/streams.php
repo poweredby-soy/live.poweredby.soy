@@ -12,4 +12,9 @@ return [
     */
     'history_weeks' => (int) env('STREAMS_HISTORY_WEEKS', 12),
 
+    /*
+    | Public source code, linked in the footer.
+    */
+    'repository' => 'https://github.com/poweredby-soy/live.poweredby.soy',
+
 ];
