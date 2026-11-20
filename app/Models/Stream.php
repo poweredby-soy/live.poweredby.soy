@@ -88,6 +88,18 @@ class Stream extends Model
         return $day.' '.$at->format('H:i');
     }
 
+    /** "1h 47m", or the running time so far for a live stream. */
+    public function durationLabel(): ?string
+    {
+        if ($this->started_at === null) {
+            return null;
+        }
+
+        $minutes = (int) $this->started_at->diffInMinutes($this->ended_at ?? now());
+
+        return $minutes >= 60 ? intdiv($minutes, 60).'h '.($minutes % 60).'m' : $minutes.'m';
+    }
+
     public function url(): string
     {
         return 'https://www.youtube.com/watch?v='.$this->video_id;

@@ -18,7 +18,7 @@ final readonly class ChannelInfo
             id: $item['id'],
             title: $item['snippet']['title'],
             uploadsPlaylistId: $item['contentDetails']['relatedPlaylists']['uploads'],
-            thumbnailUrl: $item['snippet']['thumbnails']['default']['url'] ?? null,
+            thumbnailUrl: ($item['snippet']['thumbnails']['high'] ?? $item['snippet']['thumbnails']['medium'] ?? $item['snippet']['thumbnails']['default'] ?? null)['url'] ?? null,
         );
     }
 }

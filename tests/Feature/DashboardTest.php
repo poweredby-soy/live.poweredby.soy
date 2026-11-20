@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\DashboardController;
 use App\Models\Channel;
 use App\Models\Stream;
 use App\Services\ViewerHistory;
@@ -32,6 +33,25 @@ class DashboardTest extends TestCase
             ->assertSee('Q&amp;A tomorrow', false)
             ->assertSee('history-chart')
             ->assertDontSee('Replaced schedule');
+    }
+
+    public function test_every_prototype_design_renders(): void
+    {
+        $pixie = Channel::factory()->create(['handle' => '@pixie']);
+        $chip = Channel::factory()->create(['handle' => '@chip']);
+        config(['streams.channels' => ['@pixie', '@chip']]);
+
+        $live = Stream::factory()->for($pixie)->live()->create(['title' => 'Live now']);
+        $live->snapshots()->create(['viewers' => 100, 'captured_at' => now()->subMinutes(2)]);
+        $live->snapshots()->create(['viewers' => 120, 'captured_at' => now()]);
+        Stream::factory()->for($chip)->upcoming()->create();
+        Stream::factory()->for($chip)->create();
+
+        foreach (array_keys(DashboardController::DESIGNS) as $design) {
+            $this->get("/?design={$design}")->assertOk()->assertSee('Live now');
+        }
+
+        $this->get('/?design=nope')->assertOk();
     }
 
     public function test_it_renders_before_anything_is_synced(): void

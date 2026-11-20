@@ -7,10 +7,16 @@ const toggle = document.querySelector('[data-metric-toggle]');
 
 if (canvas) {
     const data = JSON.parse(canvas.dataset.chart);
-    const datasetsFor = (metric) => data.datasets.map((d) => ({
+    // Optional per-design theming via data attributes on the canvas.
+    const colors = canvas.dataset.colors ? JSON.parse(canvas.dataset.colors) : null;
+    Chart.defaults.color = canvas.dataset.textColor ?? '#57534e';
+    Chart.defaults.borderColor = canvas.dataset.gridColor ?? 'rgba(0,0,0,0.08)';
+    if (canvas.dataset.font) Chart.defaults.font.family = canvas.dataset.font;
+
+    const datasetsFor = (metric) => data.datasets.map((d, i) => ({
         label: d.label,
         data: d[metric],
-        backgroundColor: d.color,
+        backgroundColor: colors ? colors[i % colors.length] : d.color,
         borderRadius: 2,
     }));
 

@@ -117,5 +117,6 @@
 
     </section>
 </main>
+@include('designs._switcher')
 </body>
 </html>
