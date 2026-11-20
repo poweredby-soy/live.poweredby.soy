@@ -1,159 +1,130 @@
 @php
     use Illuminate\Support\Number;
 
-    $liveChannels = $channels->filter(fn ($c) => $c->liveStream);
-    $offChannels = $channels->reject(fn ($c) => $c->liveStream);
+    // Stable order (not ranked by audience) so the board reads as one community, not a leaderboard.
+    $liveChannels = $channels->filter(fn ($c) => $c->liveStream)->values();
+    $offChannels = $channels->reject(fn ($c) => $c->liveStream)->values();
     $views30 = collect($totals)->sum('views');
+    $short = fn (int $n) => Number::abbreviate($n, maxPrecision: 1);
+    $communityDaily = collect($totals)->pluck('dailyViews')->reduce(
+        fn ($sum, $days) => array_map(fn ($a, $b) => ($a ?? 0) + ($b ?? 0), $sum ?? array_fill(0, count($days), 0), $days),
+    ) ?? [];
 @endphp
 <!DOCTYPE html>
 <html lang="en" class="h-full bg-black">
-<head>@include('designs._head')</head>
-<body class="min-h-full bg-black text-white antialiased">
+<head>@include('designs._head', ['liveRefresh' => true])</head>
+<body class="flex min-h-full flex-col bg-black pb-16 text-white antialiased lg:h-screen lg:overflow-hidden">
 
-    {{-- Headline numbers --}}
-    <header class="grid gap-8 px-10 pt-10 pb-6 md:grid-cols-[1fr_auto_auto] md:items-end">
+    {{-- Headline: everything here is the community's combined numbers --}}
+    <header class="flex flex-wrap items-end justify-between gap-x-12 gap-y-6 px-10 pt-8 pb-5">
         <div>
-            <p class="text-sm font-medium uppercase tracking-[0.35em] text-neutral-500">Watching right now</p>
-            <p class="mt-2 text-[clamp(5rem,13vw,11rem)] font-black leading-[0.85] tracking-tighter tabular-nums">{{ number_format($totalLive) }}</p>
+            <p class="text-xs font-medium uppercase tracking-[0.35em] text-neutral-500">Watching vegan streams right now</p>
+            <p class="mt-1 text-[clamp(4.5rem,11vw,10rem)] font-black leading-[0.85] tracking-tighter tabular-nums">{{ number_format($totalLive) }}</p>
         </div>
-        <div class="md:text-right">
-            <p class="text-5xl font-black tabular-nums">{{ $liveChannels->count() }}<span class="text-neutral-600">/{{ $channels->count() }}</span></p>
-            <p class="text-xs uppercase tracking-[0.3em] text-neutral-500">live now</p>
-        </div>
-        <div class="md:text-right">
-            <p class="text-5xl font-black tabular-nums">{{ Number::abbreviate($views30, maxPrecision: 1) }}</p>
-            <p class="text-xs uppercase tracking-[0.3em] text-neutral-500">views, {{ $days }} days</p>
-        </div>
+
+        <dl class="grid grid-cols-2 gap-x-10 gap-y-4 sm:grid-cols-5 sm:text-right">
+            @foreach ([
+                ['Live', $liveChannels->count().'<span class="text-neutral-600">/'.$channels->count().'</span>'],
+                ['Peak today', number_format($today['peak'])],
+                ['Streams today', $today['streams']],
+                ['Hours live today', $today['hours']],
+                ["Views, {$days}d", $short($views30)],
+            ] as [$label, $value])
+                <div>
+                    <dd class="text-3xl font-black tabular-nums xl:text-4xl">{!! $value !!}</dd>
+                    <dt class="mt-1 text-[10px] uppercase tracking-[0.25em] text-neutral-500">{{ $label }}</dt>
+                </div>
+            @endforeach
+        </dl>
     </header>
 
-    {{-- Share of the live audience --}}
-    @if ($totalLive > 0)
-        <div class="mx-10 flex h-2 overflow-hidden rounded-full bg-neutral-900">
-            @foreach ($liveChannels as $channel)
-                @if ($channel->liveStream->viewers)
-                    <div title="{{ $channel->displayName() }}" style="width: {{ $channel->liveStream->viewers / $totalLive * 100 }}%; background: {{ $channel->color }}"></div>
-                @endif
-            @endforeach
+    {{-- The community's combined views per day; no per-channel split on purpose --}}
+    <div class="mx-10">
+        <x-minibars :values="$communityDaily" color="#e5e5e5" class="h-10" />
+        <div class="mt-1 flex justify-between text-[10px] uppercase tracking-[0.25em] text-neutral-600">
+            <span>Views together, last {{ $days }} days</span><span>Today</span>
         </div>
-    @endif
+    </div>
 
-    {{-- Live channels: a column each --}}
+    {{-- Live channels: equal cards about the work, not the score --}}
     @if ($liveChannels->isNotEmpty())
-        <main class="mt-8 grid gap-px border-y border-neutral-900 bg-neutral-900 grid-cols-[repeat(auto-fit,minmax(19rem,1fr))]">
+        <main class="mt-6 grid min-h-0 flex-1 auto-rows-fr gap-px overflow-hidden border-y border-neutral-900 bg-neutral-900 grid-cols-[repeat(auto-fit,minmax(18rem,1fr))]">
             @foreach ($liveChannels as $channel)
                 @php $live = $channel->liveStream; @endphp
-                <section class="flex flex-col bg-black p-8">
-                    <div class="flex items-center gap-4">
-                        <img src="{{ $channel->thumbnail_url }}" alt="" class="size-12 rounded-full">
-                        <div class="min-w-0">
-                            <h2 class="truncate text-xl font-bold">{{ $channel->displayName() }}</h2>
-                            <p class="text-xs uppercase tracking-widest text-red-500">● Live · since {{ $live->started_at->setTimezone($tz)->format('H:i') }} · {{ $live->durationLabel() }}</p>
+                <a href="{{ $live->url() }}" target="_blank" rel="noopener" class="group flex min-h-0 flex-col gap-4 bg-black px-8 py-6">
+                    <div class="flex items-center gap-3">
+                        <img src="{{ $channel->thumbnail_url }}" alt="" class="size-10 rounded-full" style="box-shadow: 0 0 0 2px #000, 0 0 0 4px {{ $channel->color }}">
+                        <div class="min-w-0 flex-1">
+                            <h2 class="truncate text-lg font-bold">{{ $channel->displayName() }}</h2>
+                            <p class="text-[11px] uppercase tracking-widest text-red-500">
+                                <span class="inline-block size-1.5 animate-pulse rounded-full bg-red-500 align-middle"></span>
+                                Live for {{ $live->durationLabel() }}
+                            </p>
                         </div>
                     </div>
 
-                    <p class="mt-8 text-[clamp(3.5rem,7vw,7.5rem)] font-black leading-none tracking-tighter tabular-nums" style="color: {{ $channel->color }}">
-                        {{ $live->viewers !== null ? number_format($live->viewers) : '—' }}
-                    </p>
-                    <x-sparkline :values="$sparklines[$channel->id] ?? []" :color="$channel->color" class="mt-5 h-14" />
+                    <div class="relative min-h-24 flex-1 overflow-hidden rounded-md bg-neutral-900">
+                        @if ($live->thumbnail_url)
+                            <img src="{{ str_replace('mqdefault', 'hqdefault', $live->thumbnail_url) }}" alt="" class="absolute inset-0 size-full object-cover opacity-90 transition group-hover:opacity-100">
+                        @endif
+                    </div>
 
-                    <dl class="mt-6 grid grid-cols-3 gap-4 border-t border-neutral-900 pt-4 text-sm">
-                        <div>
-                            <dt class="text-[11px] uppercase tracking-widest text-neutral-500">Peak</dt>
-                            <dd class="font-bold tabular-nums">{{ number_format($live->peak_viewers ?? 0) }}</dd>
-                        </div>
-                        <div>
-                            <dt class="text-[11px] uppercase tracking-widest text-neutral-500">Views</dt>
-                            <dd class="font-bold tabular-nums">{{ $live->total_views !== null ? Number::abbreviate($live->total_views, maxPrecision: 1) : '—' }}</dd>
-                        </div>
-                        <div>
-                            <dt class="text-[11px] uppercase tracking-widest text-neutral-500">{{ $days }}d views</dt>
-                            <dd class="font-bold tabular-nums">{{ Number::abbreviate($totals[$channel->id]['views'], maxPrecision: 1) }}</dd>
-                        </div>
-                    </dl>
-
-                    <a href="{{ $live->url() }}" target="_blank" rel="noopener" class="mt-6 line-clamp-2 text-base text-neutral-400 hover:text-white">{{ $live->title }}</a>
-                </section>
+                    <div>
+                        <p class="line-clamp-2 text-base font-medium leading-snug text-neutral-200 group-hover:text-white">{{ $live->title }}</p>
+                        <p class="mt-1.5 text-xs tabular-nums text-neutral-500">
+                            Since {{ $live->started_at->setTimezone($tz)->format('H:i') }}
+                            @if ($live->viewers !== null) · {{ number_format($live->viewers) }} watching @endif
+                        </p>
+                    </div>
+                </a>
             @endforeach
         </main>
     @else
-        <main class="mt-8 flex items-center justify-center border-y border-neutral-900 py-24">
-            <p class="text-[clamp(3rem,8vw,7rem)] font-black tracking-tighter text-neutral-800">Nobody's live</p>
+        <main class="mt-6 flex min-h-0 flex-1 items-center justify-center border-y border-neutral-900 py-24">
+            <p class="text-[clamp(2.5rem,6vw,5rem)] font-black tracking-tighter text-neutral-800">Nobody's live right now</p>
         </main>
     @endif
 
-    {{-- Offline channels --}}
-    @if ($offChannels->isNotEmpty())
-        <section class="grid gap-px border-b border-neutral-900 bg-neutral-900 grid-cols-[repeat(auto-fit,minmax(17rem,1fr))]">
-            @foreach ($offChannels as $channel)
-                <div class="flex items-center gap-3 bg-black px-8 py-4">
-                    <img src="{{ $channel->thumbnail_url }}" alt="" class="size-9 rounded-full opacity-70 grayscale">
+    {{-- Offline channels and the schedule --}}
+    <section class="grid shrink-0 gap-px bg-neutral-900 lg:grid-cols-[1fr_22rem]">
+        <div class="grid gap-px bg-neutral-900 grid-cols-[repeat(auto-fit,minmax(16rem,1fr))]">
+            @forelse ($offChannels as $channel)
+                @php $last = $channel->lastStream; $next = $channel->nextStream; @endphp
+                <a href="{{ ($next ?? $last)?->url() ?? $channel->url() }}" target="_blank" rel="noopener" class="flex items-center gap-3 bg-black px-8 py-4 hover:bg-neutral-950">
+                    <img src="{{ $channel->thumbnail_url }}" alt="" class="size-9 rounded-full" style="box-shadow: 0 0 0 2px #000, 0 0 0 3px {{ $channel->color }}66">
                     <div class="min-w-0 flex-1">
                         <p class="truncate text-sm font-semibold text-neutral-300">{{ $channel->displayName() }}</p>
                         <p class="truncate text-xs text-neutral-500">
-                            @if ($next = $channel->nextStream)
-                                <span class="text-neutral-300">Next {{ $next->scheduledLabel($tz) }}</span>
-                            @elseif ($last = $channel->lastStream)
-                                Last live {{ $last->ended_at->diffForHumans() }}
+                            @if ($next)
+                                <span class="text-neutral-200">Next {{ $next->scheduledLabel($tz) }}</span> · {{ $next->title }}
+                            @elseif ($last)
+                                {{ $last->ended_at->diffForHumans() }} · {{ $last->title }}
                             @else
                                 Offline
                             @endif
                         </p>
                     </div>
-                    <div class="text-right">
-                        <p class="text-sm font-bold tabular-nums text-neutral-300">{{ Number::abbreviate($totals[$channel->id]['views'], maxPrecision: 1) }}</p>
-                        <p class="text-[10px] uppercase tracking-widest text-neutral-600">{{ $totals[$channel->id]['streams'] }} streams · {{ $days }}d</p>
-                    </div>
-                </div>
-            @endforeach
-        </section>
-    @endif
-
-    {{-- History, upcoming, recent --}}
-    <section class="grid gap-px bg-neutral-900 lg:grid-cols-3">
-        <div class="space-y-4 bg-black p-8 lg:col-span-2">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <h2 class="text-xs font-semibold uppercase tracking-[0.3em] text-neutral-500">Last {{ $days }} days</h2>
-                <x-chart-controls :dark="true" />
-            </div>
-            <div class="h-64">
-                @if ($hasHistory)
-                    <canvas id="history-chart" data-chart='@json($chart)' data-text-color="#737373" data-grid-color="rgba(255,255,255,0.06)"></canvas>
-                @endif
-            </div>
-            @include('designs._metric-caption', ['class' => 'text-xs text-neutral-600'])
+                </a>
+            @empty
+                <div class="flex items-center bg-black px-8 py-4 text-sm text-neutral-400">Everyone's live.</div>
+            @endforelse
         </div>
 
-        <div class="space-y-8 bg-black p-8">
-            <div class="space-y-3">
-                <h2 class="text-xs font-semibold uppercase tracking-[0.3em] text-neutral-500">Upcoming</h2>
-                @forelse ($upcoming as $stream)
-                    <a href="{{ $stream->url() }}" target="_blank" rel="noopener" class="flex gap-3 text-sm hover:text-white">
-                        <span class="w-28 shrink-0 font-semibold tabular-nums text-neutral-300">{{ $stream->scheduledLabel($tz) }}</span>
-                        <span class="min-w-0 truncate text-neutral-400"><span class="text-neutral-200">{{ $stream->channel->displayName() }}</span> · {{ $stream->title }}</span>
-                    </a>
-                @empty
-                    <p class="text-sm text-neutral-600">Nothing scheduled.</p>
-                @endforelse
-            </div>
-
-            <div class="space-y-3">
-                <h2 class="text-xs font-semibold uppercase tracking-[0.3em] text-neutral-500">Recent</h2>
-                @foreach ($recent->take(8) as $stream)
-                    <a href="{{ $stream->url() }}" target="_blank" rel="noopener" class="flex items-baseline gap-3 text-sm hover:text-white">
-                        <span class="size-2 shrink-0 rounded-full" style="background: {{ $channels->firstWhere('id', $stream->channel_id)?->color }}"></span>
-                        <span class="min-w-0 flex-1 truncate text-neutral-400">{{ $stream->title }}</span>
-                        <span class="shrink-0 text-xs tabular-nums text-neutral-500">{{ $stream->total_views !== null ? Number::abbreviate($stream->total_views, maxPrecision: 1) : '' }}</span>
-                    </a>
-                @endforeach
-            </div>
+        <div class="space-y-2 bg-black px-8 py-4">
+            <h2 class="text-[10px] font-semibold uppercase tracking-[0.3em] text-neutral-500">Upcoming</h2>
+            @forelse ($upcoming->take(4) as $stream)
+                <a href="{{ $stream->url() }}" target="_blank" rel="noopener" class="flex gap-3 text-sm hover:text-white">
+                    <span class="w-24 shrink-0 font-semibold tabular-nums text-neutral-200">{{ $stream->scheduledLabel($tz) }}</span>
+                    <span class="min-w-0 truncate text-neutral-400">{{ $stream->channel->displayName() }}</span>
+                </a>
+            @empty
+                <p class="text-sm text-neutral-600">Nothing scheduled.</p>
+            @endforelse
+            <p class="pt-2 text-[10px] uppercase tracking-[0.3em] text-neutral-700">Updated {{ now($tz)->format('H:i') }}</p>
         </div>
     </section>
 
-    <footer class="flex justify-between px-10 py-4 pb-20 text-xs uppercase tracking-[0.3em] text-neutral-600">
-        <span>Vegan streams</span>
-        <span>{{ now($tz)->format('H:i') }}</span>
-    </footer>
-
 @include('designs._switcher')
+@include('designs._live-refresh')
 </body>
 </html>

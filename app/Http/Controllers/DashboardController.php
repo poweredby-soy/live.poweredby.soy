@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Channel;
 use App\Models\Stream;
+use App\Models\ViewerSnapshot;
 use App\Services\ViewerHistory;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonPeriod;
@@ -62,16 +63,41 @@ class DashboardController extends Controller
 
         $channels->each(fn (Channel $c, int $i) => $c->setAttribute('color', self::PALETTE[$i % count(self::PALETTE)]));
 
-        // Viewer counts over the current live stream, for sparklines.
-        $sparklines = $channels
-            ->filter(fn (Channel $c) => $c->liveStream)
-            ->mapWithKeys(fn (Channel $c) => [$c->id => $c->liveStream->snapshots()->orderBy('captured_at')->pluck('viewers')->all()]);
+        $todayStart = CarbonImmutable::now($tz)->startOfDay();
+        $todaySnapshots = ViewerSnapshot::query()
+            ->join('streams', 'streams.id', '=', 'viewer_snapshots.stream_id')
+            ->where('captured_at', '>=', $todayStart->utc())
+            ->orderBy('captured_at')
+            ->get(['streams.channel_id', 'viewer_snapshots.viewers', 'viewer_snapshots.captured_at']);
+
+        // Today's viewer counts per live channel (across restarts), for sparklines.
+        $sparklines = $todaySnapshots->toBase()
+            ->groupBy('channel_id')
+            ->only($channels->filter(fn (Channel $c) => $c->liveStream)->pluck('id'))
+            ->map(fn ($rows) => $rows->pluck('viewers')->all());
+
+        $streamsToday = Stream::query()
+            ->whereIn('channel_id', $channels->pluck('id'))
+            ->where('started_at', '>=', $todayStart->utc())
+            ->get(['started_at', 'ended_at']);
+
+        $today = [
+            // Snapshots from one sync pass share a minute: take each channel's max
+            // in that minute (two passes can land in one), then sum across channels.
+            'peak' => $todaySnapshots->toBase()
+                ->groupBy(fn ($row) => $row->captured_at->format('Y-m-d H:i'))
+                ->map(fn ($minute) => $minute->groupBy('channel_id')->map->max('viewers')->sum())
+                ->max() ?? 0,
+            'streams' => $streamsToday->count(),
+            'hours' => round($streamsToday->sum(fn (Stream $s) => $s->started_at->diffInMinutes($s->ended_at ?? now())) / 60, 1),
+        ];
 
         // Per-channel totals over the chart window.
         $totals = $channels->mapWithKeys(fn (Channel $c) => [$c->id => [
             'views' => array_sum($views[$c->id] ?? []),
             'streams' => $c->streams()->where('started_at', '>=', now()->subDays($days))->count(),
             'todayPeak' => $stats[$c->id][now($tz)->toDateString()]->peakViewers ?? null,
+            'dailyViews' => $dates->map(fn ($d) => $views[$c->id][$d] ?? 0)->values()->all(),
         ]]);
 
         $recent = Stream::query()
@@ -87,6 +113,7 @@ class DashboardController extends Controller
             'designs' => self::DESIGNS,
             'sparklines' => $sparklines,
             'totals' => $totals,
+            'today' => $today,
             'recent' => $recent,
             'totalLive' => $channels->sum(fn (Channel $c) => $c->liveStream?->viewers ?? 0),
             'channels' => $channels,
