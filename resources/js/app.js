@@ -1,6 +1,6 @@
-import { Chart, LineController, LineElement, PointElement, LinearScale, CategoryScale, Tooltip, Legend } from 'chart.js';
+import { Chart, BarController, BarElement, LinearScale, CategoryScale, Tooltip, Legend } from 'chart.js';
 
-Chart.register(LineController, LineElement, PointElement, LinearScale, CategoryScale, Tooltip, Legend);
+Chart.register(BarController, BarElement, LinearScale, CategoryScale, Tooltip, Legend);
 
 const canvas = document.getElementById('history-chart');
 const toggle = document.querySelector('[data-metric-toggle]');
@@ -10,21 +10,29 @@ if (canvas) {
     const datasetsFor = (metric) => data.datasets.map((d) => ({
         label: d.label,
         data: d[metric],
-        borderColor: d.color,
         backgroundColor: d.color,
-        tension: 0.3,
-        spanGaps: false,
-        pointRadius: 3,
+        borderRadius: 2,
     }));
 
     const chart = new Chart(canvas, {
-        type: 'line',
+        type: 'bar',
         data: { labels: data.labels, datasets: datasetsFor('peak') },
         options: {
             maintainAspectRatio: false,
             interaction: { mode: 'index', intersect: false },
-            scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
-            plugins: { legend: { position: 'bottom' } },
+            scales: {
+                x: { stacked: true, grid: { display: false } },
+                y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } },
+            },
+            plugins: {
+                legend: { position: 'bottom' },
+                tooltip: {
+                    filter: (item) => item.raw !== null,
+                    callbacks: {
+                        footer: (items) => `Total: ${items.reduce((sum, i) => sum + (i.raw ?? 0), 0).toLocaleString()}`,
+                    },
+                },
+            },
         },
     });
 

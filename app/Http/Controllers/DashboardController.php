@@ -52,7 +52,6 @@ class DashboardController extends Controller
         return view('dashboard', [
             'channels' => $channels,
             'upcoming' => $upcoming,
-            'stats' => $stats,
             'chart' => $chart,
             'tz' => $tz,
             'days' => $days,
