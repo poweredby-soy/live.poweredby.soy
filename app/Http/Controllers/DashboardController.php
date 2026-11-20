@@ -17,10 +17,8 @@ class DashboardController extends Controller
     /** Prototype designs, selectable with ?design=… */
     public const DESIGNS = [
         'classic' => 'Classic',
-        'guide' => 'TV guide',
         'board' => 'Big board',
-        'stories' => 'Stories',
-        'zine' => 'Zine',
+        'feed' => 'Feed',
     ];
 
     public function __invoke(Request $request, ViewerHistory $history): View
@@ -69,15 +67,12 @@ class DashboardController extends Controller
             ->filter(fn (Channel $c) => $c->liveStream)
             ->mapWithKeys(fn (Channel $c) => [$c->id => $c->liveStream->snapshots()->orderBy('captured_at')->pluck('viewers')->all()]);
 
-        // Every stream in a window around now, for timeline layouts.
-        $windowStart = CarbonImmutable::now($tz)->startOfDay()->subDays(6);
-        $windowEnd = CarbonImmutable::now($tz)->startOfDay()->addDays(4);
-        $timeline = Stream::query()
-            ->whereIn('channel_id', $channels->pluck('id'))
-            ->where(fn ($q) => $q->where('started_at', '>=', $windowStart->utc())
-                ->orWhere(fn ($q) => $q->upcoming()->where('scheduled_start_at', '<', $windowEnd->utc())))
-            ->get()
-            ->groupBy('channel_id');
+        // Per-channel totals over the chart window.
+        $totals = $channels->mapWithKeys(fn (Channel $c) => [$c->id => [
+            'views' => array_sum($views[$c->id] ?? []),
+            'streams' => $c->streams()->where('started_at', '>=', now()->subDays($days))->count(),
+            'todayPeak' => $stats[$c->id][now($tz)->toDateString()]->peakViewers ?? null,
+        ]]);
 
         $recent = Stream::query()
             ->whereIn('channel_id', $channels->pluck('id'))
@@ -91,9 +86,7 @@ class DashboardController extends Controller
             'design' => $design,
             'designs' => self::DESIGNS,
             'sparklines' => $sparklines,
-            'timeline' => $timeline,
-            'windowStart' => $windowStart,
-            'windowEnd' => $windowEnd,
+            'totals' => $totals,
             'recent' => $recent,
             'totalLive' => $channels->sum(fn (Channel $c) => $c->liveStream?->viewers ?? 0),
             'channels' => $channels,
