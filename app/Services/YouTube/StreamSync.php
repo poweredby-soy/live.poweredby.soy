@@ -11,7 +11,8 @@ use Illuminate\Support\Facades\Cache;
 /**
  * One sync pass: make sure configured channels are resolved, look for new
  * streams in each channel's uploads, then refresh every upcoming or live
- * stream and record a viewer snapshot for those that are live.
+ * stream and record a viewer snapshot for those that are live. Recently
+ * ended streams get their total views refreshed hourly.
  *
  * Cost per pass: 1 unit per channel + 1 unit per 50 tracked videos.
  */
@@ -29,6 +30,7 @@ class StreamSync
         $candidateIds = $channels
             ->flatMap(fn (Channel $channel) => $this->unseenVideoIds($channel))
             ->merge(Stream::tracked()->pluck('video_id'))
+            ->merge(Stream::viewsDue()->pluck('video_id'))
             ->unique()
             ->values();
 
@@ -47,32 +49,12 @@ class StreamSync
 
             if (! $video->isLivestream) {
                 // Regular uploads never turn into streams; don't spend quota on them again.
-                Cache::put($this->seenKey($videoId), true, now()->addDays(30));
+                $this->markNotAStream($videoId);
 
                 continue;
             }
 
-            $stream ??= new Stream(['video_id' => $videoId]);
-
-            if (! $stream->exists) {
-                $stream->channel()->associate($this->discoveredIn[$videoId]);
-            }
-
-            $stream->fill([
-                'title' => $video->title,
-                'thumbnail_url' => $video->thumbnailUrl,
-                'status' => $video->status(),
-                'scheduled_start_at' => $video->scheduledStartAt,
-                'started_at' => $video->startedAt,
-                'ended_at' => $video->endedAt,
-                'viewers' => $video->status() === StreamStatus::Live ? $video->concurrentViewers : null,
-            ]);
-
-            if ($stream->viewers !== null) {
-                $stream->peak_viewers = max($stream->peak_viewers ?? 0, $stream->viewers);
-            }
-
-            $stream->save();
+            $stream = $this->record($stream?->channel ?? $this->discoveredIn[$videoId], $video, $stream);
 
             if ($stream->viewers !== null) {
                 $stream->snapshots()->create([
@@ -90,6 +72,36 @@ class StreamSync
             upcoming: Stream::upcoming()->count(),
             snapshots: $snapshots,
         );
+    }
+
+    /**
+     * Create or update the stream for a livestream video. Shared with the
+     * backfill, which records past streams the same way.
+     */
+    public function record(Channel $channel, VideoInfo $video, ?Stream $stream = null): Stream
+    {
+        $stream ??= Stream::firstOrNew(['video_id' => $video->id]);
+        $stream->channel()->associate($channel);
+
+        $stream->fill([
+            'title' => $video->title,
+            'thumbnail_url' => $video->thumbnailUrl,
+            'status' => $video->status(),
+            'scheduled_start_at' => $video->scheduledStartAt,
+            'started_at' => $video->startedAt,
+            'ended_at' => $video->endedAt,
+            'viewers' => $video->status() === StreamStatus::Live ? $video->concurrentViewers : null,
+            'total_views' => $video->viewCount ?? $stream->total_views,
+            'views_checked_at' => now(),
+        ]);
+
+        if ($stream->viewers !== null) {
+            $stream->peak_viewers = max($stream->peak_viewers ?? 0, $stream->viewers);
+        }
+
+        $stream->save();
+
+        return $stream;
     }
 
     /** @return Collection<int, Channel> */
@@ -155,6 +167,11 @@ class StreamSync
             ]),
             default => null,
         };
+    }
+
+    public function markNotAStream(string $videoId): void
+    {
+        Cache::put($this->seenKey($videoId), true, now()->addDays(30));
     }
 
     private function seenKey(string $videoId): string

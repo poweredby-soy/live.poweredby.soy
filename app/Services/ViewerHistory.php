@@ -42,6 +42,30 @@ class ViewerHistory
     }
 
     /**
+     * Total views (live + replay) of streams per channel, bucketed by the day
+     * each stream started.
+     *
+     * @return array<int, array<string, int>> channel ID => (Y-m-d => views)
+     */
+    public function viewsPerDay(int $days): array
+    {
+        $tz = config('streams.timezone');
+        $from = CarbonImmutable::now($tz)->startOfDay()->subDays($days - 1);
+        $views = [];
+
+        Stream::query()
+            ->whereNotNull('total_views')
+            ->where('started_at', '>=', $from->utc())
+            ->get(['channel_id', 'started_at', 'total_views'])
+            ->each(function (Stream $stream) use (&$views, $tz) {
+                $day = $stream->started_at->setTimezone($tz)->toDateString();
+                $views[$stream->channel_id][$day] = ($views[$stream->channel_id][$day] ?? 0) + $stream->total_views;
+            });
+
+        return $views;
+    }
+
+    /**
      * Hours each channel was live per day, splitting streams that cross midnight.
      *
      * @return array<int, array<string, float>>

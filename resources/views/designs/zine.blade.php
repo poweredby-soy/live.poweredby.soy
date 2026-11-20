@@ -110,7 +110,7 @@
                     <span class="font-mono">{{ $stream->started_at->setTimezone($tz)->format('D j M') }}</span> ·
                     <strong>{{ $stream->channel->displayName() }}</strong> ·
                     <a href="{{ $stream->url() }}" target="_blank" rel="noopener" class="italic hover:underline">{{ $stream->title }}</a>
-                    <span class="font-mono text-[#1a1714]/60">({{ $stream->durationLabel() }})</span>
+                    <span class="font-mono text-[#1a1714]/60">({{ $stream->durationLabel() }}{{ $stream->total_views !== null ? ', '.number_format($stream->total_views).' views' : '' }})</span>
                 </p>
             @endforeach
         </div>
@@ -120,6 +120,7 @@
             <div class="flex items-center justify-between border-b-2 border-[#1a1714] pb-1">
                 <h3 class="font-mono text-xs font-bold uppercase tracking-widest">Audience figures, by day</h3>
                 <div class="flex gap-3 font-mono text-xs uppercase" data-metric-toggle>
+                    <button type="button" data-metric="views" class="px-2">Views</button>
                     <button type="button" data-metric="peak" class="px-2">Peak</button>
                     <button type="button" data-metric="average" class="px-2">Average</button>
                 </div>
@@ -134,6 +135,7 @@
                     <p class="pt-24 text-center italic">Figures to follow in later editions.</p>
                 @endif
             </div>
+            @include('designs._metric-caption', ['class' => 'font-mono text-[11px] text-[#1a1714]/60'])
         </div>
     </section>
 </main>

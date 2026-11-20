@@ -84,8 +84,9 @@
     {{-- Daily chart --}}
     <section class="space-y-3">
         <div class="flex items-center justify-between">
-            <h2 class="text-sm font-bold text-neutral-500">Viewers per day</h2>
+            <h2 class="text-sm font-bold text-neutral-500">Per day</h2>
             <div class="inline-flex rounded-full bg-neutral-100 p-0.5 text-xs font-semibold" data-metric-toggle>
+                <button type="button" data-metric="views" class="rounded-full px-3 py-1">Views</button>
                 <button type="button" data-metric="peak" class="rounded-full px-3 py-1">Peak</button>
                 <button type="button" data-metric="average" class="rounded-full px-3 py-1">Avg</button>
             </div>
@@ -97,6 +98,7 @@
                 <p class="pt-16 text-center text-sm text-neutral-400">Builds up as streams happen.</p>
             @endif
         </div>
+        @include('designs._metric-caption', ['class' => 'px-1 text-xs text-neutral-400'])
     </section>
 
     {{-- Recent --}}
@@ -114,8 +116,8 @@
                             {{ $stream->channel->displayName() }} · {{ $stream->started_at->diffForHumans() }} · {{ $stream->durationLabel() }}
                         </p>
                     </div>
-                    @if ($stream->peak_viewers)
-                        <span class="text-xs font-semibold text-neutral-400">{{ number_format($stream->peak_viewers) }} peak</span>
+                    @if ($stream->total_views !== null)
+                        <span class="shrink-0 text-xs font-semibold text-neutral-400">{{ \Illuminate\Support\Number::abbreviate($stream->total_views, maxPrecision: 1) }} views</span>
                     @endif
                 </a>
             @endforeach

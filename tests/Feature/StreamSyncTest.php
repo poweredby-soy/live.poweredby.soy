@@ -138,6 +138,63 @@ class StreamSyncTest extends TestCase
         $this->assertDatabaseCount('streams', 0);
     }
 
+    public function test_backfill_records_past_streams_with_views_and_stops_at_cutoff(): void
+    {
+        Channel::sole()->update(['youtube_id' => 'UCpixie', 'uploads_playlist_id' => 'UUpixie']);
+
+        Http::fake([
+            'www.googleapis.com/youtube/v3/playlistItems*' => Http::sequence()
+                ->push([
+                    'items' => [
+                        ['contentDetails' => ['videoId' => 'past1', 'videoPublishedAt' => now()->subDays(3)->toIso8601String()]],
+                        ['contentDetails' => ['videoId' => 'upload1', 'videoPublishedAt' => now()->subDays(5)->toIso8601String()]],
+                    ],
+                    'nextPageToken' => 'page2',
+                ])
+                ->push([
+                    'items' => [
+                        ['contentDetails' => ['videoId' => 'past2', 'videoPublishedAt' => now()->subMonths(2)->toIso8601String()]],
+                        ['contentDetails' => ['videoId' => 'ancient', 'videoPublishedAt' => now()->subYears(3)->toIso8601String()]],
+                    ],
+                    'nextPageToken' => 'page3',
+                ]),
+            'www.googleapis.com/youtube/v3/videos*' => Http::response(['items' => [
+                $this->video('past1', started: '-3 days', ended: '-3 days', views: 1500),
+                $this->video('past2', started: '-2 months', ended: '-2 months', views: 9000),
+                ['id' => 'upload1', 'snippet' => ['title' => 'Recipe'], 'statistics' => ['viewCount' => '50']],
+            ]]),
+        ]);
+
+        $this->artisan('streams:backfill', ['--months' => 12])->assertSuccessful();
+
+        $this->assertSame(1500, Stream::firstWhere('video_id', 'past1')->total_views);
+        $this->assertSame(9000, Stream::firstWhere('video_id', 'past2')->total_views);
+        $this->assertSame(StreamStatus::Ended, Stream::firstWhere('video_id', 'past2')->status);
+        $this->assertDatabaseCount('streams', 2);
+
+        // Walk stopped at the 3-year-old video instead of requesting page 3.
+        $this->assertCount(2, Http::recorded(fn (Request $r) => str_contains($r->url(), 'playlistItems')));
+        $videoRequest = Http::recorded(fn (Request $r) => str_contains($r->url(), '/videos'))->first()[0];
+        $this->assertStringNotContainsString('ancient', $videoRequest['id']);
+    }
+
+    public function test_sync_refreshes_views_of_recently_ended_streams(): void
+    {
+        $channel = Channel::sole();
+        $channel->update(['youtube_id' => 'UCpixie', 'uploads_playlist_id' => 'UUpixie']);
+        Stream::factory()->for($channel)->create(['video_id' => 'recent1', 'total_views' => 100, 'views_checked_at' => now()->subHours(2)]);
+        Stream::factory()->for($channel)->create(['video_id' => 'fresh1', 'total_views' => 100, 'views_checked_at' => now()->subMinutes(5)]);
+
+        $this->fakeYouTube(playlist: [], videos: [
+            $this->video('recent1', started: '-3 hours', ended: '-1 hour', views: 450),
+            $this->video('fresh1', started: '-3 hours', ended: '-1 hour', views: 999),
+        ]);
+        $this->artisan('streams:sync');
+
+        $this->assertSame(450, Stream::firstWhere('video_id', 'recent1')->total_views);
+        $this->assertSame(100, Stream::firstWhere('video_id', 'fresh1')->total_views);
+    }
+
     public function test_it_fails_clearly_without_an_api_key(): void
     {
         config(['services.youtube.key' => null]);
@@ -189,10 +246,11 @@ class StreamSyncTest extends TestCase
     }
 
     /** @return array<string, mixed> */
-    private function video(string $id, ?string $scheduled = null, ?string $started = null, ?string $ended = null, ?int $viewers = null): array
+    private function video(string $id, ?string $scheduled = null, ?string $started = null, ?string $ended = null, ?int $viewers = null, ?int $views = null): array
     {
         return [
             'id' => $id,
+            'statistics' => array_filter(['viewCount' => $views !== null ? (string) $views : null]),
             'snippet' => ['title' => "Stream {$id}", 'thumbnails' => []],
             'liveStreamingDetails' => array_filter([
                 'scheduledStartTime' => $scheduled ? now()->modify($scheduled)->toIso8601String() : null,

@@ -32,6 +32,8 @@ class Stream extends Model
         'ended_at',
         'viewers',
         'peak_viewers',
+        'total_views',
+        'views_checked_at',
     ];
 
     protected function casts(): array
@@ -43,6 +45,8 @@ class Stream extends Model
             'ended_at' => 'datetime',
             'viewers' => 'integer',
             'peak_viewers' => 'integer',
+            'total_views' => 'integer',
+            'views_checked_at' => 'datetime',
         ];
     }
 
@@ -64,6 +68,18 @@ class Stream extends Model
     {
         $query->where('status', StreamStatus::Upcoming)
             ->where('scheduled_start_at', '>=', now()->subHours(self::STALE_AFTER_HOURS));
+    }
+
+    /**
+     * Recently ended streams whose view count is still climbing from replays
+     * and hasn't been refreshed in the last hour.
+     */
+    #[Scope]
+    protected function viewsDue(Builder $query): void
+    {
+        $query->where('status', StreamStatus::Ended)
+            ->where('ended_at', '>=', now()->subDays(7))
+            ->where(fn ($q) => $q->whereNull('views_checked_at')->orWhere('views_checked_at', '<', now()->subHour()));
     }
 
     /** Streams whose status can still change and so need polling. */

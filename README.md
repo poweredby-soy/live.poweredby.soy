@@ -25,6 +25,20 @@ php artisan streams:remove @SomeChannel   # also deletes its recorded history
 php artisan streams:channels              # list, with a quota estimate
 ```
 
+## Past streams
+
+YouTube doesn't keep concurrent viewer counts after a stream ends, so peak
+and average viewers only exist from when tracking started. Total views
+(live + replay) are available for any past stream:
+
+```
+php artisan streams:backfill --months=12            # all channels
+php artisan streams:backfill --channel=@SomeChannel # e.g. after streams:add
+```
+
+It costs about 2 units per 50 uploads. The regular sync keeps refreshing
+total views hourly for streams that ended in the last 7 days.
+
 ## Quota
 
 Each sync costs 1 unit per channel (uploads playlist) plus 1 unit per 50

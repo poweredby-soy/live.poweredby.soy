@@ -16,6 +16,7 @@ final readonly class VideoInfo
         public ?CarbonImmutable $startedAt,
         public ?CarbonImmutable $endedAt,
         public ?int $concurrentViewers,
+        public ?int $viewCount,
     ) {}
 
     /** @param array<string, mixed> $item A videos.list item */
@@ -34,6 +35,7 @@ final readonly class VideoInfo
             startedAt: $time('actualStartTime'),
             endedAt: $time('actualEndTime'),
             concurrentViewers: isset($live['concurrentViewers']) ? (int) $live['concurrentViewers'] : null,
+            viewCount: isset($item['statistics']['viewCount']) ? (int) $item['statistics']['viewCount'] : null,
         );
     }
 

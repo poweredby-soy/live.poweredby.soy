@@ -57,5 +57,5 @@ if (canvas) {
         if (metric) setMetric(metric);
     });
 
-    setMetric('peak');
+    setMetric(canvas.dataset.metric ?? 'views');
 }

@@ -2,6 +2,8 @@
 
 namespace App\Services\YouTube;
 
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
@@ -45,6 +47,42 @@ class YouTubeClient
     }
 
     /**
+     * Every video ID in a playlist published on or after $since, newest first.
+     * Costs 1 unit per 50 videos.
+     *
+     * @return list<string>
+     */
+    public function videoIdsSince(string $playlistId, CarbonInterface $since): array
+    {
+        $ids = [];
+        $pageToken = null;
+
+        do {
+            $page = $this->get('playlistItems', array_filter([
+                'part' => 'contentDetails',
+                'playlistId' => $playlistId,
+                'maxResults' => 50,
+                'pageToken' => $pageToken,
+            ]));
+
+            foreach ($page['items'] ?? [] as $item) {
+                $published = $item['contentDetails']['videoPublishedAt'] ?? null;
+
+                // Uploads are newest first, so the first older video ends the walk.
+                if ($published !== null && CarbonImmutable::parse($published)->lt($since)) {
+                    return $ids;
+                }
+
+                $ids[] = $item['contentDetails']['videoId'];
+            }
+
+            $pageToken = $page['nextPageToken'] ?? null;
+        } while ($pageToken !== null);
+
+        return $ids;
+    }
+
+    /**
      * @param  list<string>  $ids
      * @return Collection<string, VideoInfo> keyed by video ID
      */
@@ -54,7 +92,7 @@ class YouTubeClient
             ->unique()
             ->chunk(50)
             ->flatMap(fn (Collection $chunk) => $this->get('videos', [
-                'part' => 'snippet,liveStreamingDetails',
+                'part' => 'snippet,liveStreamingDetails,statistics',
                 'id' => $chunk->implode(','),
                 'maxResults' => 50,
             ])['items'] ?? [])

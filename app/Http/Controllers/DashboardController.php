@@ -47,6 +47,7 @@ class DashboardController extends Controller
             ->values();
 
         $stats = $history->forLastDays($days);
+        $views = $history->viewsPerDay($days);
         $dates = collect(CarbonPeriod::create(CarbonImmutable::now($tz)->subDays($days - 1), CarbonImmutable::now($tz)))
             ->map(fn ($d) => $d->toDateString());
 
@@ -57,6 +58,7 @@ class DashboardController extends Controller
                 'color' => self::PALETTE[$i % count(self::PALETTE)],
                 'peak' => $dates->map(fn ($d) => $stats[$c->id][$d]->peakViewers ?? null)->all(),
                 'average' => $dates->map(fn ($d) => $stats[$c->id][$d]->averageViewers ?? null)->all(),
+                'views' => $dates->map(fn ($d) => $views[$c->id][$d] ?? null)->all(),
             ])->all(),
         ];
 
@@ -99,7 +101,7 @@ class DashboardController extends Controller
             'chart' => $chart,
             'tz' => $tz,
             'days' => $days,
-            'hasHistory' => $stats->isNotEmpty(),
+            'hasHistory' => $stats->isNotEmpty() || $views !== [],
         ]);
     }
 }

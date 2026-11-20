@@ -101,14 +101,16 @@
     {{-- History --}}
     <section class="space-y-4">
         <div class="flex items-center justify-between">
-            <h2 class="text-lg font-semibold">Viewers per day <span class="text-sm font-normal text-stone-500">last {{ $days }} days</span></h2>
+            <h2 class="text-lg font-semibold">Per day <span class="text-sm font-normal text-stone-500">last {{ $days }} days</span></h2>
             <div class="inline-flex rounded-lg border border-stone-200 bg-white p-0.5 text-sm" data-metric-toggle>
+                <button type="button" data-metric="views" class="rounded-md px-3 py-1">Views</button>
                 <button type="button" data-metric="peak" class="rounded-md px-3 py-1">Peak</button>
                 <button type="button" data-metric="average" class="rounded-md px-3 py-1">Average</button>
             </div>
         </div>
 
-        <div class="rounded-xl border border-stone-200 bg-white p-4">
+        <div class="rounded-xl border border-stone-200 bg-white p-4 space-y-2">
+            @include('designs._metric-caption', ['class' => 'text-xs text-stone-500'])
             @if ($hasHistory)
                 <div class="h-72"><canvas id="history-chart" data-chart='@json($chart)'></canvas></div>
             @else

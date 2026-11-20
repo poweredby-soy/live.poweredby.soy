@@ -91,7 +91,7 @@
                             $width = max(0.5, $pos($end) - $left);
                         @endphp
                         <a href="{{ $stream->url() }}" target="_blank" rel="noopener"
-                           title="{{ $stream->title }} · {{ $start->setTimezone($tz)->format('D H:i') }}{{ $stream->durationLabel() ? ' · '.$stream->durationLabel() : '' }}"
+                           title="{{ $stream->title }} · {{ $start->setTimezone($tz)->format('D H:i') }}{{ $stream->durationLabel() ? ' · '.$stream->durationLabel() : '' }}{{ $stream->total_views !== null ? ' · '.number_format($stream->total_views).' views' : '' }}"
                            @class([
                                'absolute top-3 bottom-3 rounded-sm transition hover:brightness-125',
                                'animate-pulse' => $stream->status->value === 'live',
@@ -130,7 +130,7 @@
             @endforelse
         </div>
         <div class="space-y-3 lg:col-span-2">
-            <h2 class="text-xs font-semibold uppercase tracking-[0.25em] text-slate-400">Ratings · peak viewers per day</h2>
+            <h2 class="text-xs font-semibold uppercase tracking-[0.25em] text-slate-400">Ratings · total views per day</h2>
             <div class="h-56 rounded-lg bg-white/[0.03] p-3 ring-1 ring-white/10">
                 @if ($hasHistory)
                     <canvas id="history-chart" data-chart='@json($chart)' data-text-color="#94a3b8" data-grid-color="rgba(255,255,255,0.06)"></canvas>
