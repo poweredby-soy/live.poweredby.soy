@@ -22,6 +22,7 @@ class DashboardTest extends TestCase
         $live = Stream::factory()->for($pixie)->live()->create(['viewers' => 1234, 'title' => 'Live now']);
         $live->snapshots()->create(['viewers' => 1234, 'captured_at' => now()]);
         Stream::factory()->for($chip)->upcoming()->create(['title' => 'Q&A tomorrow']);
+        Stream::factory()->for($pixie)->upcoming()->create(['title' => 'Replaced schedule', 'scheduled_start_at' => now()->subHour()]);
 
         $this->get('/')
             ->assertOk()
@@ -29,7 +30,8 @@ class DashboardTest extends TestCase
             ->assertSee('1,234')
             ->assertSee('Live now')
             ->assertSee('Q&amp;A tomorrow', false)
-            ->assertSee('history-chart');
+            ->assertSee('history-chart')
+            ->assertDontSee('Replaced schedule');
     }
 
     public function test_it_renders_before_anything_is_synced(): void

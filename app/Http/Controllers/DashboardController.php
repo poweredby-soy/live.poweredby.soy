@@ -29,8 +29,11 @@ class DashboardController extends Controller
             ->whereIn('channel_id', $channels->pluck('id'))
             ->with('channel')
             ->orderBy('scheduled_start_at')
-            ->limit(10)
-            ->get();
+            ->get()
+            // An overdue schedule on a channel that's live was replaced by another stream.
+            ->reject(fn (Stream $s) => $s->scheduled_start_at->isPast() && $channels->firstWhere('id', $s->channel_id)?->liveStream)
+            ->take(10)
+            ->values();
 
         $stats = $history->forLastDays($days);
         $dates = collect(CarbonPeriod::create(CarbonImmutable::now($tz)->subDays($days - 1), CarbonImmutable::now($tz)))
