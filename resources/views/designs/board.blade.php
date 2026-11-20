@@ -1,4 +1,4 @@
-@php($liveCount = $channels->filter(fn ($c) => $c->liveStream)->count())
+@php $liveCount = $channels->filter(fn ($c) => $c->liveStream)->count(); @endphp
 <!DOCTYPE html>
 <html lang="en" class="h-full bg-black">
 <head>@include('designs._head')</head>
@@ -29,48 +29,63 @@
         </div>
     @endif
 
-    {{-- One column per channel --}}
-    <main class="grid flex-1 grid-cols-1 gap-px bg-neutral-900 mt-8 md:grid-cols-3">
-        @foreach ($channels as $channel)
-            @php($live = $channel->liveStream)
-            <section @class(['flex flex-col justify-between bg-black p-10', 'opacity-35' => ! $live])>
-                <div class="flex items-center gap-4">
-                    <img src="{{ $channel->thumbnail_url }}" alt="" class="size-14 rounded-full grayscale-[30%]">
+    @php
+        $liveChannels = $channels->filter(fn ($c) => $c->liveStream);
+        $offChannels = $channels->reject(fn ($c) => $c->liveStream);
+    @endphp
+
+    {{-- Live channels get a column each; columns wrap as more go live --}}
+    @if ($liveChannels->isNotEmpty())
+        <main class="mt-8 grid flex-1 gap-px bg-neutral-900 grid-cols-[repeat(auto-fit,minmax(19rem,1fr))]">
+            @foreach ($liveChannels as $channel)
+                @php $live = $channel->liveStream; @endphp
+                <section class="flex flex-col justify-between bg-black p-8">
+                    <div class="flex items-center gap-4">
+                        <img src="{{ $channel->thumbnail_url }}" alt="" class="size-12 rounded-full">
+                        <div class="min-w-0">
+                            <h2 class="truncate text-xl font-bold">{{ $channel->displayName() }}</h2>
+                            <p class="text-xs uppercase tracking-widest text-red-500">● Live · {{ $live->durationLabel() }}</p>
+                        </div>
+                    </div>
+                    <div class="py-8">
+                        <p class="text-[clamp(3.5rem,7vw,8rem)] font-black leading-none tracking-tighter tabular-nums" style="color: {{ $channel->color }}">
+                            {{ $live->viewers !== null ? number_format($live->viewers) : '—' }}
+                        </p>
+                        <x-sparkline :values="$sparklines[$channel->id] ?? []" :color="$channel->color" class="mt-6 h-16" />
+                        <p class="mt-2 text-xs uppercase tracking-widest text-neutral-600">Peak {{ number_format($live->peak_viewers ?? 0) }} this stream</p>
+                    </div>
+                    <a href="{{ $live->url() }}" target="_blank" rel="noopener" class="line-clamp-2 text-base text-neutral-400 hover:text-white">{{ $live->title }}</a>
+                </section>
+            @endforeach
+        </main>
+    @else
+        <main class="mt-8 flex flex-1 items-center justify-center border-y border-neutral-900">
+            <p class="text-[clamp(3rem,8vw,7rem)] font-black tracking-tighter text-neutral-800">Nobody's live</p>
+        </main>
+    @endif
+
+    {{-- Everyone offline, compact --}}
+    @if ($offChannels->isNotEmpty())
+        <section class="grid gap-px border-t border-neutral-900 bg-neutral-900 grid-cols-[repeat(auto-fill,minmax(15rem,1fr))]">
+            @foreach ($offChannels as $channel)
+                <div class="flex items-center gap-3 bg-black px-8 py-4 opacity-60 hover:opacity-100">
+                    <img src="{{ $channel->thumbnail_url }}" alt="" class="size-8 rounded-full grayscale">
                     <div class="min-w-0">
-                        <h2 class="truncate text-2xl font-bold">{{ $channel->displayName() }}</h2>
-                        <p class="text-sm uppercase tracking-widest" style="color: {{ $live ? '#ef4444' : '#737373' }}">
-                            {{ $live ? '● Live · '.$live->durationLabel() : 'Offline' }}
+                        <p class="truncate text-sm font-semibold">{{ $channel->displayName() }}</p>
+                        <p class="truncate text-xs uppercase tracking-wider text-neutral-500">
+                            @if ($next = $channel->nextStream)
+                                Next · {{ $next->scheduledLabel($tz) }}
+                            @elseif ($last = $channel->lastStream)
+                                Last live {{ $last->ended_at->diffForHumans() }}
+                            @else
+                                Offline
+                            @endif
                         </p>
                     </div>
                 </div>
-
-                <div class="py-10">
-                    @if ($live)
-                        <p class="text-[clamp(4rem,9vw,9rem)] font-black leading-none tracking-tighter tabular-nums" style="color: {{ $channel->color }}">
-                            {{ $live->viewers !== null ? number_format($live->viewers) : '—' }}
-                        </p>
-                        <x-sparkline :values="$sparklines[$channel->id] ?? []" :color="$channel->color" class="mt-6 h-20" />
-                        <p class="mt-2 text-xs uppercase tracking-widest text-neutral-600">
-                            Peak {{ number_format($live->peak_viewers ?? 0) }} this stream
-                        </p>
-                    @elseif ($next = $channel->nextStream)
-                        <p class="text-sm uppercase tracking-widest text-neutral-500">Next</p>
-                        <p class="text-5xl font-black tracking-tight">{{ $next->scheduledLabel($tz) }}</p>
-                    @else
-                        <p class="text-[clamp(4rem,9vw,9rem)] font-black leading-none tracking-tighter text-neutral-800">0</p>
-                        @if ($last = $channel->lastStream)
-                            <p class="mt-6 text-sm uppercase tracking-widest text-neutral-500">Last live {{ $last->ended_at->diffForHumans() }}</p>
-                        @endif
-                    @endif
-                </div>
-
-                <a href="{{ ($live ?? $channel->nextStream)?->url() ?? $channel->url() }}" target="_blank" rel="noopener"
-                   class="line-clamp-2 text-lg text-neutral-400 hover:text-white">
-                    {{ ($live ?? $channel->nextStream)?->title ?? $channel->handle }}
-                </a>
-            </section>
-        @endforeach
-    </main>
+            @endforeach
+        </section>
+    @endif
 
     <footer class="flex justify-between px-10 py-4 pb-20 text-xs uppercase tracking-[0.3em] text-neutral-600">
         <span>Vegan streams</span>

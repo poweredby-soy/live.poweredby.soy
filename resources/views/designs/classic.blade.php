@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="refresh" content="120">
+    <meta name="referrer" content="no-referrer">
     <title>{{ $channels->contains(fn ($c) => $c->liveStream) ? '🔴 ' : '' }}Vegan streams</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
@@ -22,7 +23,7 @@
     @endif
 
     {{-- Who's live --}}
-    <section class="grid gap-4 sm:grid-cols-3">
+    <section class="grid gap-4 grid-cols-[repeat(auto-fill,minmax(15rem,1fr))]">
         @foreach ($channels as $channel)
             @php($live = $channel->liveStream)
             <article @class([

@@ -8,20 +8,30 @@ history you can query).
 
 1. Google Cloud console: create a project, enable **YouTube Data API v3**,
    create an **API key** (restrict it to that API).
-2. `cp .env.example .env`, set `YOUTUBE_API_KEY`, adjust `STREAM_CHANNELS`.
+2. `cp .env.example .env` and set `YOUTUBE_API_KEY`.
 3. `composer install && npm ci && npm run build && php artisan key:generate && php artisan migrate`
-4. `php artisan streams:sync` once to check it works.
+4. Follow channels, then `php artisan streams:sync` once to check it works.
 5. Cron, so the scheduler syncs every 2 minutes:
 
    ```
    * * * * * cd /path/to/vegan-streams && php artisan schedule:run >> /dev/null 2>&1
    ```
 
+## Channels
+
+```
+php artisan streams:add @SomeChannel      # checks the handle exists on YouTube
+php artisan streams:remove @SomeChannel   # also deletes its recorded history
+php artisan streams:channels              # list, with a quota estimate
+```
+
 ## Quota
 
 Each sync costs 1 unit per channel (uploads playlist) plus 1 unit per 50
-upcoming/live videos. Three channels every 2 minutes is about 2,900 of the
-free 10,000 units a day.
+upcoming/live videos, so roughly `(channels + 1) × 720` units a day at the
+2-minute interval. The free quota is 10,000, which caps this at about 12
+channels; past that, discovery needs a cheaper source (e.g. the channel RSS
+feeds) or a longer interval.
 
 ## Caveats
 

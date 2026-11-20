@@ -22,7 +22,7 @@
     </header>
 
     {{-- On air strip --}}
-    <section class="grid gap-3 md:grid-cols-3">
+    <section class="grid gap-3 grid-cols-[repeat(auto-fill,minmax(17rem,1fr))]">
         @foreach ($channels as $channel)
             @php $live = $channel->liveStream; @endphp
             <div @class([

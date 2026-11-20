@@ -18,7 +18,6 @@ class DashboardTest extends TestCase
     {
         $pixie = Channel::factory()->create(['handle' => '@pixie', 'title' => 'Pixie']);
         $chip = Channel::factory()->create(['handle' => '@chip', 'title' => 'Chip']);
-        config(['streams.channels' => ['@pixie', '@chip']]);
 
         $live = Stream::factory()->for($pixie)->live()->create(['viewers' => 1234, 'title' => 'Live now']);
         $live->snapshots()->create(['viewers' => 1234, 'captured_at' => now()]);
@@ -39,7 +38,6 @@ class DashboardTest extends TestCase
     {
         $pixie = Channel::factory()->create(['handle' => '@pixie']);
         $chip = Channel::factory()->create(['handle' => '@chip']);
-        config(['streams.channels' => ['@pixie', '@chip']]);
 
         $live = Stream::factory()->for($pixie)->live()->create(['title' => 'Live now']);
         $live->snapshots()->create(['viewers' => 100, 'captured_at' => now()->subMinutes(2)]);

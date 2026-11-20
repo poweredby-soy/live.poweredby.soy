@@ -12,7 +12,7 @@ use Illuminate\Http\Request;
 
 class DashboardController extends Controller
 {
-    private const PALETTE = ['#16a34a', '#db2777', '#2563eb', '#ea580c', '#7c3aed', '#0891b2'];
+    private const PALETTE = ['#16a34a', '#db2777', '#2563eb', '#ea580c', '#7c3aed', '#0891b2', '#ca8a04', '#dc2626', '#4f46e5', '#0d9488', '#c026d3', '#65a30d'];
 
     /** Prototype designs, selectable with ?design=… */
     public const DESIGNS = [
@@ -30,7 +30,7 @@ class DashboardController extends Controller
         $days = config('streams.history_days');
 
         $channels = Channel::query()
-            ->whereIn('handle', config('streams.channels'))
+            ->whereNotNull('youtube_id')
             ->with(['liveStream', 'nextStream', 'lastStream'])
             ->get()
             ->sortBy(fn (Channel $c) => [$c->liveStream ? 0 : 1, $c->nextStream?->scheduled_start_at?->getTimestamp() ?? PHP_INT_MAX])

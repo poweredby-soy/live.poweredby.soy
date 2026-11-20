@@ -95,32 +95,33 @@ class StreamSync
     /** @return Collection<int, Channel> */
     private function resolveChannels(): Collection
     {
-        foreach (config('streams.channels') as $handle) {
-            $channel = Channel::firstOrCreate(['handle' => $handle]);
+        Channel::whereNull('youtube_id')->each(fn (Channel $channel) => $this->resolve($channel));
 
-            if ($channel->youtube_id !== null) {
-                continue;
-            }
+        return Channel::whereNotNull('uploads_playlist_id')->get();
+    }
 
-            $info = $this->youtube->channelByHandle($handle);
+    /**
+     * Fill in a channel's YouTube ID, title and avatar from its handle.
+     * Returns false when YouTube doesn't know the handle.
+     */
+    public function resolve(Channel $channel): bool
+    {
+        $info = $this->youtube->channelByHandle($channel->handle);
 
-            if ($info === null) {
-                logger()->warning("YouTube channel {$handle} not found.");
+        if ($info === null) {
+            logger()->warning("YouTube channel {$channel->handle} not found.");
 
-                continue;
-            }
-
-            $channel->update([
-                'youtube_id' => $info->id,
-                'uploads_playlist_id' => $info->uploadsPlaylistId,
-                'title' => $info->title,
-                'thumbnail_url' => $info->thumbnailUrl,
-            ]);
+            return false;
         }
 
-        return Channel::whereIn('handle', config('streams.channels'))
-            ->whereNotNull('uploads_playlist_id')
-            ->get();
+        $channel->update([
+            'youtube_id' => $info->id,
+            'uploads_playlist_id' => $info->uploadsPlaylistId,
+            'title' => $info->title,
+            'thumbnail_url' => $info->thumbnailUrl,
+        ]);
+
+        return true;
     }
 
     /** @return list<string> */

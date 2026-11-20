@@ -1,5 +1,5 @@
 @php
-    $words = ['Nobody', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'];
+    $words = ['Nobody', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
     $liveCount = $channels->filter(fn ($c) => $c->liveStream)->count();
     $total = $channels->count();
     $headline = match (true) {
@@ -36,11 +36,18 @@
         @endif
     </section>
 
-    {{-- One column per channel --}}
-    <section class="grid divide-y divide-[#1a1714] border-b border-[#1a1714] md:grid-cols-3 md:divide-x md:divide-y-0">
-        @foreach ($channels as $channel)
-            @php($live = $channel->liveStream)
-            <article class="space-y-4 p-6">
+    @php
+        // Live or scheduled channels get a full article; the rest go in the briefs.
+        $featured = $channels->filter(fn ($c) => $c->liveStream || $c->nextStream);
+        $briefs = $channels->diff($featured);
+    @endphp
+
+    {{-- gap-px over an ink background draws the column rules, however the grid wraps --}}
+    @if ($featured->isNotEmpty())
+    <section class="grid gap-px border-b border-[#1a1714] bg-[#1a1714] grid-cols-[repeat(auto-fit,minmax(17rem,1fr))]">
+        @foreach ($featured as $channel)
+            @php $live = $channel->liveStream; @endphp
+            <article class="space-y-4 bg-[#f3eee3] p-6">
                 <p class="font-mono text-[11px] uppercase tracking-widest">{{ $live ? 'Live report' : ($channel->nextStream ? 'Coming up' : 'Off the air') }}</p>
                 <h3 class="text-3xl font-black leading-tight">{{ $channel->displayName() }}</h3>
                 <img src="{{ $channel->thumbnail_url }}" alt="" class="w-full aspect-[4/3] object-cover grayscale contrast-125 mix-blend-multiply">
@@ -71,6 +78,18 @@
             </article>
         @endforeach
     </section>
+    @endif
+
+    @if ($briefs->isNotEmpty())
+        <section class="border-b border-[#1a1714] py-4">
+            <p class="text-sm leading-relaxed">
+                <span class="mr-2 font-mono text-[11px] font-bold uppercase tracking-widest">Off the air ·</span>
+                @foreach ($briefs as $channel)
+                    <strong>{{ $channel->displayName() }}</strong>@if ($last = $channel->lastStream), last seen {{ $last->ended_at->diffForHumans() }}@endif{{ $loop->last ? '.' : ';' }}
+                @endforeach
+            </p>
+        </section>
+    @endif
 
     <section class="grid gap-8 py-8 md:grid-cols-3">
         {{-- Listings --}}
@@ -108,7 +127,7 @@
             <div class="h-72">
                 @if ($hasHistory)
                     <canvas id="history-chart" data-chart='@json($chart)'
-                            data-colors='["#1a1714","#8a8277","#c9c0b0","#5a544c"]'
+                            data-colors='["#1a1714","#8a8277","#c9c0b0","#5a544c","#b0a797","#3a3530","#a39a8b","#706960"]'
                             data-text-color="#1a1714" data-grid-color="rgba(26,23,20,0.12)"
                             data-font="ui-monospace, monospace"></canvas>
                 @else

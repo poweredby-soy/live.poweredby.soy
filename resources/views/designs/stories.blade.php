@@ -10,10 +10,10 @@
     </header>
 
     {{-- Story rings --}}
-    <section class="flex justify-around">
+    <section class="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
         @foreach ($channels as $channel)
             @php($live = $channel->liveStream)
-            <a href="{{ ($live ?? $channel->nextStream)?->url() ?? $channel->url() }}" target="_blank" rel="noopener" class="flex w-24 flex-col items-center gap-1.5">
+            <a href="{{ ($live ?? $channel->nextStream)?->url() ?? $channel->url() }}" target="_blank" rel="noopener" class="flex w-24 shrink-0 flex-col items-center gap-1.5">
                 <span @class([
                     'relative rounded-full p-[3px]',
                     'bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600' => $live,

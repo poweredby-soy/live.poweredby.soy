@@ -18,10 +18,8 @@ class StreamSyncTest extends TestCase
     {
         parent::setUp();
 
-        config([
-            'services.youtube.key' => 'test-key',
-            'streams.channels' => ['@pixie'],
-        ]);
+        config(['services.youtube.key' => 'test-key']);
+        Channel::factory()->unresolved()->create(['handle' => '@pixie']);
     }
 
     public function test_it_resolves_channels_and_records_live_and_upcoming_streams(): void
@@ -65,7 +63,8 @@ class StreamSyncTest extends TestCase
 
     public function test_peak_is_kept_and_stream_ends(): void
     {
-        $channel = Channel::factory()->create(['handle' => '@pixie', 'youtube_id' => 'UCpixie', 'uploads_playlist_id' => 'UUpixie']);
+        $channel = Channel::sole();
+        $channel->update(['youtube_id' => 'UCpixie', 'uploads_playlist_id' => 'UUpixie']);
         Stream::factory()->for($channel)->live()->create(['video_id' => 'live1', 'viewers' => 300, 'peak_viewers' => 300]);
 
         $this->fakeYouTube(playlist: ['live1'], videos: [$this->video('live1', started: '-2 hours', viewers: 100)]);
@@ -86,7 +85,8 @@ class StreamSyncTest extends TestCase
 
     public function test_deleted_scheduled_stream_is_removed(): void
     {
-        $channel = Channel::factory()->create(['handle' => '@pixie', 'youtube_id' => 'UCpixie', 'uploads_playlist_id' => 'UUpixie']);
+        $channel = Channel::sole();
+        $channel->update(['youtube_id' => 'UCpixie', 'uploads_playlist_id' => 'UUpixie']);
         Stream::factory()->for($channel)->upcoming()->create(['video_id' => 'gone1']);
 
         $this->fakeYouTube(playlist: [], videos: []);
@@ -105,6 +105,37 @@ class StreamSyncTest extends TestCase
         $this->assertSame(StreamStatus::Live, $stream->status);
         $this->assertNull($stream->viewers);
         $this->assertSame(0, $stream->snapshots()->count());
+    }
+
+    public function test_add_command_resolves_and_rejects_unknown_handles(): void
+    {
+        Http::fake(['www.googleapis.com/youtube/v3/channels*' => Http::sequence()
+            ->push(['items' => [[
+                'id' => 'UCnew',
+                'snippet' => ['title' => 'New One', 'thumbnails' => []],
+                'contentDetails' => ['relatedPlaylists' => ['uploads' => 'UUnew']],
+            ]]])
+            ->push(['items' => []]),
+        ]);
+
+        $this->artisan('streams:add', ['handle' => 'NewOne'])->assertSuccessful();
+        $this->assertDatabaseHas('channels', ['handle' => '@NewOne', 'youtube_id' => 'UCnew']);
+
+        $this->artisan('streams:add', ['handle' => '@Nobody'])->assertFailed();
+        $this->assertDatabaseMissing('channels', ['handle' => '@Nobody']);
+    }
+
+    public function test_remove_command_deletes_channel_and_history(): void
+    {
+        $channel = Channel::sole();
+        Stream::factory()->for($channel)->create();
+
+        $this->artisan('streams:remove', ['handle' => 'pixie'])
+            ->expectsConfirmation('Delete @pixie and its 1 recorded streams and viewer history?', 'yes')
+            ->assertSuccessful();
+
+        $this->assertDatabaseCount('channels', 0);
+        $this->assertDatabaseCount('streams', 0);
     }
 
     public function test_it_fails_clearly_without_an_api_key(): void
