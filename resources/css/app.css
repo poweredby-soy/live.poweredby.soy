@@ -7,3 +7,13 @@
     --font-sans: ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
 }
+
+/* Brief tint when a live number changes on refresh. */
+.count-up {
+    color: var(--color-lime-300);
+    transition: color 0.6s;
+}
+
+.count-down {
+    transition: color 0.6s;
+}

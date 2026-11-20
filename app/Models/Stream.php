@@ -17,10 +17,10 @@ class Stream extends Model
     use HasFactory;
 
     /**
-     * Scheduled streams that are this far past their start time without
+     * Scheduled streams this many minutes past their start time without
      * going live are treated as stale and hidden.
      */
-    public const STALE_AFTER_HOURS = 6;
+    public const STALE_AFTER_MINUTES = 30;
 
     protected $fillable = [
         'video_id',
@@ -67,7 +67,7 @@ class Stream extends Model
     protected function upcoming(Builder $query): void
     {
         $query->where('status', StreamStatus::Upcoming)
-            ->where('scheduled_start_at', '>=', now()->subHours(self::STALE_AFTER_HOURS));
+            ->where('scheduled_start_at', '>=', now()->subMinutes(self::STALE_AFTER_MINUTES));
     }
 
     /**

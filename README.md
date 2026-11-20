@@ -1,8 +1,11 @@
 # Vegan streams
 
-Shows which of a few YouTube channels are live, what's scheduled, current
-viewers, and viewers per day (collected by polling, since YouTube keeps no
-history you can query).
+A one-screen board for a group of vegan YouTube streamers: who's live, the
+combined audience right now, what's scheduled, and how the group's streaming
+has grown over the year. It frames everything as a team effort: shared totals
+lead, and every live channel gets an equal card.
+
+The page updates itself every 15 seconds without reloading.
 
 ## Setup
 
@@ -11,7 +14,8 @@ history you can query).
 2. `cp .env.example .env` and set `YOUTUBE_API_KEY`.
 3. `composer install && npm ci && npm run build && php artisan key:generate && php artisan migrate`
 4. Follow channels, then `php artisan streams:sync` once to check it works.
-5. Cron, so the scheduler syncs every 2 minutes:
+5. Cron, so the scheduler runs the full sync every 2 minutes and the live
+   viewer poll every 30 seconds:
 
    ```
    * * * * * cd /path/to/vegan-streams && php artisan schedule:run >> /dev/null 2>&1
@@ -41,10 +45,11 @@ total views hourly for streams that ended in the last 7 days.
 
 ## Quota
 
-Each sync costs 1 unit per channel (uploads playlist) plus 1 unit per 50
+Each full sync costs 1 unit per channel (uploads playlist) plus 1 unit per 50
 upcoming/live videos, so roughly `(channels + 1) × 720` units a day at the
-2-minute interval. The free quota is 10,000, which caps this at about 12
-channels; past that, discovery needs a cheaper source (e.g. the channel RSS
+2-minute interval. The live poll costs 1 unit per call and only calls the API
+while someone is live: at most 2,880 units a day. The free quota is 10,000, which leaves room for about 8 channels
+with the live poll running all day; past that, discovery needs a cheaper source (e.g. the channel RSS
 feeds) or a longer interval.
 
 ## Caveats

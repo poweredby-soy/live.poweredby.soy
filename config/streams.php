@@ -8,8 +8,8 @@ return [
     'timezone' => env('STREAMS_TIMEZONE', 'Europe/Amsterdam'),
 
     /*
-    | How many days of history the dashboard shows.
+    | How many weeks of history the dashboard charts show.
     */
-    'history_days' => (int) env('STREAMS_HISTORY_DAYS', 30),
+    'history_weeks' => (int) env('STREAMS_HISTORY_WEEKS', 12),
 
 ];

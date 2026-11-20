@@ -5,8 +5,10 @@ namespace Tests\Feature;
 use App\Enums\StreamStatus;
 use App\Models\Channel;
 use App\Models\Stream;
+use App\Services\YouTube\StreamSync;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -193,6 +195,26 @@ class StreamSyncTest extends TestCase
 
         $this->assertSame(450, Stream::firstWhere('video_id', 'recent1')->total_views);
         $this->assertSame(100, Stream::firstWhere('video_id', 'fresh1')->total_views);
+    }
+
+    public function test_live_poll_only_refreshes_live_streams_and_skips_api_when_idle(): void
+    {
+        $channel = Channel::sole();
+        $channel->update(['youtube_id' => 'UCpixie', 'uploads_playlist_id' => 'UUpixie']);
+
+        $this->fakeYouTube(playlist: [], videos: [$this->video('live1', started: '-1 hour', viewers: 321)]);
+        $this->artisan('streams:poll-live')->assertSuccessful();
+        Http::assertNothingSent();
+
+        Stream::factory()->for($channel)->live()->create(['video_id' => 'live1']);
+        Stream::factory()->for($channel)->upcoming()->create(['video_id' => 'soon1']);
+
+        $this->artisan('streams:poll-live')->assertSuccessful();
+
+        $this->assertSame(321, Stream::firstWhere('video_id', 'live1')->viewers);
+        $request = Http::recorded(fn (Request $r) => str_contains($r->url(), '/videos'))->first()[0];
+        $this->assertSame('live1', $request['id']);
+        $this->assertNotNull(Cache::get(StreamSync::LAST_SYNC_KEY));
     }
 
     public function test_it_fails_clearly_without_an_api_key(): void

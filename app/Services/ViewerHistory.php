@@ -42,27 +42,50 @@ class ViewerHistory
     }
 
     /**
-     * Total views (live + replay) of streams per channel, bucketed by the day
-     * each stream started.
-     *
-     * @return array<int, array<string, int>> channel ID => (Y-m-d => views)
+     * Per-channel weekly series (weeks start Monday in the display timezone):
+     * peak and average concurrent viewers from snapshots, and views, hours
+     * and stream count credited to the week each stream started.
      */
-    public function viewsPerDay(int $days): array
+    public function perWeek(int $weeks): WeeklyHistory
     {
         $tz = config('streams.timezone');
-        $from = CarbonImmutable::now($tz)->startOfDay()->subDays($days - 1);
-        $views = [];
+        $from = CarbonImmutable::now($tz)->startOfWeek()->subWeeks($weeks - 1);
+        $index = fn ($time) => min($weeks - 1, intdiv((int) $from->diffInDays(CarbonImmutable::parse($time)->setTimezone($tz)), 7));
+        $blank = fn ($value) => array_fill(0, $weeks, $value);
+        $series = [];
+        $init = function (int $channelId) use (&$series, $blank) {
+            $series[$channelId] ??= ['peak' => $blank(null), 'average' => $blank(null), 'views' => $blank(null), 'hours' => $blank(0.0), 'streams' => $blank(0)];
+        };
 
-        Stream::query()
-            ->whereNotNull('total_views')
-            ->where('started_at', '>=', $from->utc())
-            ->get(['channel_id', 'started_at', 'total_views'])
-            ->each(function (Stream $stream) use (&$views, $tz) {
-                $day = $stream->started_at->setTimezone($tz)->toDateString();
-                $views[$stream->channel_id][$day] = ($views[$stream->channel_id][$day] ?? 0) + $stream->total_views;
+        ViewerSnapshot::query()
+            ->join('streams', 'streams.id', '=', 'viewer_snapshots.stream_id')
+            ->where('captured_at', '>=', $from->utc())
+            ->get(['streams.channel_id', 'viewer_snapshots.viewers', 'viewer_snapshots.captured_at'])
+            ->groupBy(fn ($row) => $row->channel_id.'|'.$index($row->captured_at))
+            ->each(function (Collection $rows, string $key) use (&$series, $init) {
+                [$channelId, $week] = array_map('intval', explode('|', $key));
+                $init($channelId);
+                $series[$channelId]['peak'][$week] = $rows->max('viewers');
+                $series[$channelId]['average'][$week] = (int) round($rows->avg('viewers'));
             });
 
-        return $views;
+        Stream::query()
+            ->where('started_at', '>=', $from->utc())
+            ->get(['channel_id', 'started_at', 'ended_at', 'total_views'])
+            ->each(function (Stream $stream) use (&$series, $init, $index) {
+                $init($stream->channel_id);
+                $week = $index($stream->started_at);
+                $series[$stream->channel_id]['streams'][$week]++;
+                $series[$stream->channel_id]['hours'][$week] += $stream->started_at->diffInMinutes($stream->ended_at ?? now()) / 60;
+                if ($stream->total_views !== null) {
+                    $series[$stream->channel_id]['views'][$week] = ($series[$stream->channel_id]['views'][$week] ?? 0) + $stream->total_views;
+                }
+            });
+
+        return new WeeklyHistory(
+            weeks: array_map(fn (int $i) => $from->addWeeks($i), range(0, $weeks - 1)),
+            channels: $series,
+        );
     }
 
     /**

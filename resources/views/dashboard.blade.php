@@ -1,50 +1,81 @@
 @php
     use Illuminate\Support\Number;
 
-    // Stable order (not ranked by audience) so the board reads as one community, not a leaderboard.
     $liveChannels = $channels->filter(fn ($c) => $c->liveStream)->values();
     $offChannels = $channels->reject(fn ($c) => $c->liveStream)->values();
-    $views30 = collect($totals)->sum('views');
-    $short = fn (int $n) => Number::abbreviate($n, maxPrecision: 1);
-    $communityDaily = collect($totals)->pluck('dailyViews')->reduce(
-        fn ($sum, $days) => array_map(fn ($a, $b) => ($a ?? 0) + ($b ?? 0), $sum ?? array_fill(0, count($days), 0), $days),
-    ) ?? [];
+    $streamsPerWeek = $year->together('streams');
+    $short = fn (int|float $n) => Number::abbreviate($n, maxPrecision: 1);
+    // "1.9× as many" reads better than "+90%"; small gains read better as a percentage.
+    $growthLabel = fn (float $m) => $m >= 1.5 ? rtrim(rtrim(number_format($m, 1), '0'), '.').'×' : '+'.round(($m - 1) * 100).'%';
 @endphp
 <!DOCTYPE html>
 <html lang="en" class="h-full bg-black">
-<head>@include('designs._head', ['liveRefresh' => true])</head>
-<body class="flex min-h-full flex-col bg-black pb-16 text-white antialiased lg:h-screen lg:overflow-hidden">
+<head>@include('_head')</head>
+<body class="flex min-h-full flex-col bg-black text-white antialiased lg:h-screen lg:overflow-hidden"
+      data-last-sync="{{ $lastSync?->getTimestamp() }}">
 
-    {{-- Headline: everything here is the community's combined numbers --}}
+    {{-- Right now: the community's combined numbers --}}
     <header class="flex flex-wrap items-end justify-between gap-x-12 gap-y-6 px-10 pt-8 pb-5">
         <div>
             <p class="text-xs font-medium uppercase tracking-[0.35em] text-neutral-500">Watching vegan streams right now</p>
-            <p class="mt-1 text-[clamp(4.5rem,11vw,10rem)] font-black leading-[0.85] tracking-tighter tabular-nums">{{ number_format($totalLive) }}</p>
+            <p class="mt-1 text-[clamp(4.5rem,10vw,9rem)] font-black leading-[0.85] tracking-tighter tabular-nums" data-count="total">{{ number_format($totalLive) }}</p>
         </div>
 
-        <dl class="grid grid-cols-2 gap-x-10 gap-y-4 sm:grid-cols-5 sm:text-right">
+        <dl class="grid grid-cols-2 gap-x-10 gap-y-4 sm:grid-cols-4 sm:text-right">
             @foreach ([
-                ['Live', $liveChannels->count().'<span class="text-neutral-600">/'.$channels->count().'</span>'],
-                ['Peak today', number_format($today['peak'])],
-                ['Streams today', $today['streams']],
-                ['Hours live today', $today['hours']],
-                ["Views, {$days}d", $short($views30)],
-            ] as [$label, $value])
+                ['Live', $liveChannels->count().'<span class="text-neutral-600">/'.$channels->count().'</span>', null],
+                ['Peak today', number_format($today['peak']), 'peak-today'],
+                ['Streams today', $today['streams'], null],
+                ['Hours live today', $today['hours'], null],
+            ] as [$label, $value, $key])
                 <div>
-                    <dd class="text-3xl font-black tabular-nums xl:text-4xl">{!! $value !!}</dd>
+                    <dd class="text-3xl font-black tabular-nums xl:text-4xl" @if ($key) data-count="{{ $key }}" @endif>{!! $value !!}</dd>
                     <dt class="mt-1 text-[10px] uppercase tracking-[0.25em] text-neutral-500">{{ $label }}</dt>
                 </div>
             @endforeach
         </dl>
     </header>
 
-    {{-- The community's combined views per day; no per-channel split on purpose --}}
-    <div class="mx-10">
-        <x-minibars :values="$communityDaily" color="#e5e5e5" class="h-10" />
-        <div class="mt-1 flex justify-between text-[10px] uppercase tracking-[0.25em] text-neutral-600">
-            <span>Views together, last {{ $days }} days</span><span>Today</span>
+    {{-- This year: growth, all channels together --}}
+    <section class="mx-10 grid gap-x-10 gap-y-5 border-t border-neutral-900 pt-5 lg:grid-cols-[1fr_auto]">
+        <div class="min-w-0">
+            <x-minibars :values="$streamsPerWeek" color="#a3e635" class="h-14" />
+            <div class="mt-1.5 flex justify-between text-[10px] uppercase tracking-[0.25em] text-neutral-500">
+                <span>Streams together, every week since {{ $growth->since }}</span>
+                <span class="text-lime-300">This week {{ end($streamsPerWeek) }}</span>
+            </div>
         </div>
-    </div>
+
+        <ul class="flex flex-wrap gap-x-10 gap-y-4 lg:justify-end">
+            <li class="min-w-36">
+                <p class="text-3xl font-black tabular-nums text-lime-300">{{ $short($growth->views) }}</p>
+                <x-sparkline :values="$growth->cumulativeViews" color="#a3e635" class="mt-1 h-5 w-36" />
+                <p class="mt-1 text-[10px] uppercase tracking-[0.2em] text-neutral-500">Views together this year</p>
+            </li>
+            @if ($growth->streamsMultiplier)
+                <li>
+                    <p class="text-3xl font-black tabular-nums text-lime-300">{{ $growthLabel($growth->streamsMultiplier) }}</p>
+                    <p class="mt-1 max-w-36 text-[10px] uppercase leading-relaxed tracking-[0.2em] text-neutral-500">Streams, last 90 days vs a year ago</p>
+                </li>
+            @endif
+            @if ($growth->hoursMultiplier)
+                <li>
+                    <p class="text-3xl font-black tabular-nums text-lime-300">{{ $growthLabel($growth->hoursMultiplier) }}</p>
+                    <p class="mt-1 max-w-36 text-[10px] uppercase leading-relaxed tracking-[0.2em] text-neutral-500">Hours live, last 90 days vs a year ago</p>
+                </li>
+            @endif
+            @if ($growth->recordMonth)
+                <li>
+                    <p class="text-3xl font-black text-lime-300">{{ $growth->recordMonth['label'] }}</p>
+                    <p class="mt-1 max-w-36 text-[10px] uppercase leading-relaxed tracking-[0.2em] text-neutral-500">Busiest month yet · {{ $growth->recordMonth['streams'] }} streams</p>
+                </li>
+            @endif
+            <li>
+                <p class="text-3xl font-black tabular-nums">{{ number_format($growth->hours) }}</p>
+                <p class="mt-1 max-w-36 text-[10px] uppercase leading-relaxed tracking-[0.2em] text-neutral-500">Hours of streams this year · {{ number_format($growth->streams) }} streams</p>
+            </li>
+        </ul>
+    </section>
 
     {{-- Live channels: equal cards about the work, not the score --}}
     @if ($liveChannels->isNotEmpty())
@@ -58,7 +89,7 @@
                             <h2 class="truncate text-lg font-bold">{{ $channel->displayName() }}</h2>
                             <p class="text-[11px] uppercase tracking-widest text-red-500">
                                 <span class="inline-block size-1.5 animate-pulse rounded-full bg-red-500 align-middle"></span>
-                                Live for {{ $live->durationLabel() }}
+                                Live for <span data-since="{{ $live->started_at->getTimestamp() }}">{{ $live->durationLabel() }}</span>
                             </p>
                         </div>
                     </div>
@@ -73,7 +104,7 @@
                         <p class="line-clamp-2 text-base font-medium leading-snug text-neutral-200 group-hover:text-white">{{ $live->title }}</p>
                         <p class="mt-1.5 text-xs tabular-nums text-neutral-500">
                             Since {{ $live->started_at->setTimezone($tz)->format('H:i') }}
-                            @if ($live->viewers !== null) · {{ number_format($live->viewers) }} watching @endif
+                            @if ($live->viewers !== null) · <span data-count="viewers-{{ $channel->id }}">{{ number_format($live->viewers) }}</span> watching @endif
                         </p>
                     </div>
                 </a>
@@ -112,7 +143,7 @@
 
         <div class="space-y-2 bg-black px-8 py-4">
             <h2 class="text-[10px] font-semibold uppercase tracking-[0.3em] text-neutral-500">Upcoming</h2>
-            @forelse ($upcoming->take(4) as $stream)
+            @forelse ($upcoming as $stream)
                 <a href="{{ $stream->url() }}" target="_blank" rel="noopener" class="flex gap-3 text-sm hover:text-white">
                     <span class="w-24 shrink-0 font-semibold tabular-nums text-neutral-200">{{ $stream->scheduledLabel($tz) }}</span>
                     <span class="min-w-0 truncate text-neutral-400">{{ $stream->channel->displayName() }}</span>
@@ -120,11 +151,11 @@
             @empty
                 <p class="text-sm text-neutral-600">Nothing scheduled.</p>
             @endforelse
-            <p class="pt-2 text-[10px] uppercase tracking-[0.3em] text-neutral-700">Updated {{ now($tz)->format('H:i') }}</p>
+            <p class="flex items-center gap-1.5 pt-2 text-[10px] uppercase tracking-[0.3em] text-neutral-600">
+                <span class="size-1.5 rounded-full bg-lime-400" data-pulse></span>
+                <span data-updated>Updated {{ $lastSync?->diffForHumans() ?? 'never' }}</span>
+            </p>
         </div>
     </section>
-
-@include('designs._switcher')
-@include('designs._live-refresh')
 </body>
 </html>

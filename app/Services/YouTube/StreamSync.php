@@ -18,6 +18,9 @@ use Illuminate\Support\Facades\Cache;
  */
 class StreamSync
 {
+    /** Cache key holding the Unix time of the last successful refresh. */
+    public const LAST_SYNC_KEY = 'streams:last-sync';
+
     /** @var array<string, Channel> video ID => channel whose uploads it was found in */
     private array $discoveredIn = [];
 
@@ -34,10 +37,44 @@ class StreamSync
             ->unique()
             ->values();
 
-        $videos = $this->youtube->videos($candidateIds->all());
+        $snapshots = $this->refresh($candidateIds->all());
+
+        return new SyncResult(
+            channels: $channels->count(),
+            videosChecked: $candidateIds->count(),
+            live: Stream::where('status', StreamStatus::Live)->count(),
+            upcoming: Stream::upcoming()->count(),
+            snapshots: $snapshots,
+        );
+    }
+
+    /**
+     * Quick pass between full syncs: refresh only streams that are live right
+     * now, so viewer counts stay current. One quota unit per call (up to 50
+     * live streams); skips the API entirely when nobody is live.
+     *
+     * @return int viewer snapshots recorded
+     */
+    public function pollLive(): int
+    {
+        $ids = Stream::where('status', StreamStatus::Live)->pluck('video_id')->all();
+
+        return $ids === [] ? 0 : $this->refresh($ids);
+    }
+
+    /**
+     * Fetch the given videos and update their streams, recording a viewer
+     * snapshot for each one that is live with a public count.
+     *
+     * @param  list<string>  $videoIds
+     * @return int viewer snapshots recorded
+     */
+    private function refresh(array $videoIds): int
+    {
+        $videos = $this->youtube->videos($videoIds);
         $snapshots = 0;
 
-        foreach ($candidateIds as $videoId) {
+        foreach ($videoIds as $videoId) {
             $video = $videos->get($videoId);
             $stream = Stream::firstWhere('video_id', $videoId);
 
@@ -65,13 +102,9 @@ class StreamSync
             }
         }
 
-        return new SyncResult(
-            channels: $channels->count(),
-            videosChecked: $candidateIds->count(),
-            live: Stream::where('status', StreamStatus::Live)->count(),
-            upcoming: Stream::upcoming()->count(),
-            snapshots: $snapshots,
-        );
+        Cache::forever(self::LAST_SYNC_KEY, now()->getTimestamp());
+
+        return $snapshots;
     }
 
     /**

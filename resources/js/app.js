@@ -1,122 +1,72 @@
-import { Chart, BarController, BarElement, LinearScale, CategoryScale, Tooltip, Legend } from 'chart.js';
+// Keeps the board live without reloads: fetch fresh markup every few seconds,
+// swap it in, and count changed numbers up or down to their new values.
 
-Chart.register(BarController, BarElement, LinearScale, CategoryScale, Tooltip, Legend);
+const POLL_MS = 15_000;
+const COUNT_MS = 900;
 
-const canvas = document.getElementById('history-chart');
+const readCounts = (root) =>
+    Object.fromEntries([...root.querySelectorAll('[data-count]')].map((el) => [el.dataset.count, parseCount(el.textContent)]));
 
-if (canvas) {
-    const data = JSON.parse(canvas.dataset.chart);
-    const wrapper = canvas.parentElement;
-    const baseHeight = wrapper.offsetHeight;
+const parseCount = (text) => Number(text.replace(/[^\d.-]/g, '')) || 0;
 
-    // Optional per-design theming via data attributes on the canvas.
-    const colors = canvas.dataset.colors ? JSON.parse(canvas.dataset.colors) : null;
-    Chart.defaults.color = canvas.dataset.textColor ?? '#57534e';
-    Chart.defaults.borderColor = canvas.dataset.gridColor ?? 'rgba(0,0,0,0.08)';
-    if (canvas.dataset.font) Chart.defaults.font.family = canvas.dataset.font;
+function animateCounts(before) {
+    document.querySelectorAll('[data-count]').forEach((el) => {
+        const from = before[el.dataset.count];
+        const to = parseCount(el.textContent);
+        if (from === undefined || from === to) return;
 
-    const state = { metric: canvas.dataset.metric ?? 'views', mode: canvas.dataset.mode ?? 'split' };
-    const color = (d, i) => (colors ? colors[i % colors.length] : d.color);
-    const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
-    let chart;
-
-    // Writes each channel's name in the top-left of its row in split mode.
-    const rowLabels = {
-        id: 'rowLabels',
-        afterDraw(c) {
-            const { ctx, chartArea } = c;
-            Object.values(c.scales).forEach((scale) => {
-                const label = scale.options.rowLabel;
-                if (!label) return;
-                ctx.save();
-                ctx.font = `600 11px ${Chart.defaults.font.family}`;
-                ctx.fillStyle = scale.options.rowColor;
-                ctx.textBaseline = 'top';
-                ctx.fillText(label, chartArea.left + 6, scale.top + 2);
-                ctx.restore();
-            });
-        },
-    };
-
-    // "split": one row per channel, each with its own y-scale, so small channels stay readable.
-    // "stacked": one combined bar per day, height = total across channels.
-    const config = () => {
-        const split = state.mode === 'split';
-        const datasets = data.datasets.map((d, i) => ({
-            label: d.label,
-            data: d[state.metric],
-            backgroundColor: color(d, i),
-            borderRadius: 2,
-            yAxisID: split ? `y${i}` : 'y',
-            // In split mode each channel has its own row, so don't reserve side-by-side slots.
-            grouped: !split,
-            barPercentage: split ? 0.7 : 0.9,
-        }));
-
-        const scales = { x: { stacked: !split, grid: { display: false } } };
-
-        if (split) {
-            // Chart.js stacks axes bottom-up; reverse so the first channel is on top.
-            [...data.datasets].reverse().forEach((d) => {
-                const i = data.datasets.indexOf(d);
-                scales[`y${i}`] = {
-                    type: 'linear',
-                    stack: 'channels',
-                    stackWeight: 1,
-                    offset: true,
-                    beginAtZero: true,
-                    border: { display: false },
-                    ticks: { maxTicksLimit: 3, precision: 0, callback: (v) => compact.format(v) },
-                    rowLabel: d.label,
-                    rowColor: color(d, i),
-                };
-            });
-        } else {
-            scales.y = { stacked: true, beginAtZero: true, ticks: { precision: 0, callback: (v) => compact.format(v) } };
-        }
-
-        return {
-            type: 'bar',
-            plugins: [rowLabels],
-            data: { labels: data.labels, datasets },
-            options: {
-                maintainAspectRatio: false,
-                animation: false,
-                interaction: { mode: 'index', intersect: false },
-                scales,
-                plugins: {
-                    legend: { display: !split, position: 'bottom' },
-                    tooltip: {
-                        filter: (item) => item.raw !== null,
-                        callbacks: {
-                            footer: (items) => `Total: ${items.reduce((sum, i) => sum + (i.raw ?? 0), 0).toLocaleString()}`,
-                        },
-                    },
-                },
-            },
+        el.classList.add(to > from ? 'count-up' : 'count-down');
+        const start = performance.now();
+        const step = (now) => {
+            const t = Math.min(1, (now - start) / COUNT_MS);
+            const eased = 1 - (1 - t) ** 3;
+            el.textContent = Math.round(from + (to - from) * eased).toLocaleString('en');
+            if (t < 1) requestAnimationFrame(step);
+            else setTimeout(() => el.classList.remove('count-up', 'count-down'), 600);
         };
-    };
-
-    const render = () => {
-        wrapper.style.height = state.mode === 'split'
-            ? `${Math.max(baseHeight, data.datasets.length * 70 + 40)}px`
-            : `${baseHeight}px`;
-        chart?.destroy();
-        chart = new Chart(canvas, config());
-
-        document.querySelectorAll('[data-metric],[data-mode]').forEach((b) => {
-            const active = b.dataset.metric ? b.dataset.metric === state.metric : b.dataset.mode === state.mode;
-            b.classList.toggle('is-active', active);
-        });
-    };
-
-    document.addEventListener('click', (e) => {
-        const button = e.target.closest('[data-metric],[data-mode]');
-        if (!button) return;
-        if (button.dataset.metric) state.metric = button.dataset.metric;
-        if (button.dataset.mode) state.mode = button.dataset.mode;
-        render();
+        requestAnimationFrame(step);
     });
-
-    render();
 }
+
+async function refresh() {
+    if (document.hidden) return;
+    try {
+        const response = await fetch(location.href, { headers: { Accept: 'text/html' } });
+        if (!response.ok) return;
+        const fresh = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const before = readCounts(document);
+        document.title = fresh.title;
+        document.body.replaceWith(fresh.body);
+        animateCounts(before);
+        tick();
+    } catch {
+        // Offline or the server is restarting: keep showing the last good state.
+    }
+}
+
+const ago = (seconds) => {
+    if (seconds < 60) return `${Math.max(0, Math.round(seconds))}s ago`;
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+    return `${Math.floor(seconds / 3600)}h ago`;
+};
+
+const duration = (seconds) => {
+    const m = Math.floor(seconds / 60);
+    return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
+};
+
+// Clocks that move every second between fetches.
+function tick() {
+    const now = Date.now() / 1000;
+    const lastSync = Number(document.body.dataset.lastSync);
+    const updated = document.querySelector('[data-updated]');
+    if (updated && lastSync) updated.textContent = `Updated ${ago(now - lastSync)}`;
+    document.querySelectorAll('[data-since]').forEach((el) => {
+        el.textContent = duration(now - Number(el.dataset.since));
+    });
+}
+
+setInterval(refresh, POLL_MS);
+setInterval(tick, 1000);
+document.addEventListener('visibilitychange', () => !document.hidden && refresh());
+tick();

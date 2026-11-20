@@ -2,9 +2,9 @@
 
 namespace Tests\Feature;
 
-use App\Http\Controllers\DashboardController;
 use App\Models\Channel;
 use App\Models\Stream;
+use App\Services\GrowthStats;
 use App\Services\ViewerHistory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -14,7 +14,7 @@ class DashboardTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_it_shows_live_upcoming_and_history(): void
+    public function test_it_shows_live_channels_schedule_and_growth(): void
     {
         $pixie = Channel::factory()->create(['handle' => '@pixie', 'title' => 'Pixie']);
         $chip = Channel::factory()->create(['handle' => '@chip', 'title' => 'Chip']);
@@ -26,35 +26,53 @@ class DashboardTest extends TestCase
 
         $this->get('/')
             ->assertOk()
-            ->assertSee('LIVE')
             ->assertSee('1,234')
             ->assertSee('Live now')
             ->assertSee('Q&amp;A tomorrow', false)
-            ->assertSee('history-chart')
+            ->assertSee('Streams together, every week')
+            ->assertSee('data-count="total"', false)
             ->assertDontSee('Replaced schedule');
-    }
-
-    public function test_every_prototype_design_renders(): void
-    {
-        $pixie = Channel::factory()->create(['handle' => '@pixie']);
-        $chip = Channel::factory()->create(['handle' => '@chip']);
-
-        $live = Stream::factory()->for($pixie)->live()->create(['title' => 'Live now']);
-        $live->snapshots()->create(['viewers' => 100, 'captured_at' => now()->subMinutes(2)]);
-        $live->snapshots()->create(['viewers' => 120, 'captured_at' => now()]);
-        Stream::factory()->for($chip)->upcoming()->create();
-        Stream::factory()->for($chip)->create();
-
-        foreach (array_keys(DashboardController::DESIGNS) as $design) {
-            $this->get("/?design={$design}")->assertOk()->assertSee('Live now');
-        }
-
-        $this->get('/?design=nope')->assertOk();
     }
 
     public function test_it_renders_before_anything_is_synced(): void
     {
-        $this->get('/')->assertOk()->assertSee('No channels synced yet');
+        $this->get('/')->assertOk()->assertSee("Nobody's live right now", false)->assertSee('Updated never');
+    }
+
+    public function test_growth_is_only_reported_when_activity_grew(): void
+    {
+        Carbon::setTestNow('2026-11-20 12:00:00');
+        $channel = Channel::factory()->create();
+
+        // A year ago: 2 streams. Last 90 days: 6 streams.
+        foreach (['2025-11-25', '2025-12-10'] as $day) {
+            Stream::factory()->for($channel)->create(['started_at' => "{$day} 18:00", 'ended_at' => "{$day} 19:00", 'total_views' => 100]);
+        }
+        foreach (['2026-09-01', '2026-09-15', '2026-10-01', '2026-10-15', '2026-11-01', '2026-11-15'] as $day) {
+            Stream::factory()->for($channel)->create(['started_at' => "{$day} 18:00", 'ended_at' => "{$day} 18:30", 'total_views' => 50]);
+        }
+
+        $growth = app(GrowthStats::class)->forLastYear();
+
+        $this->assertSame(3.0, $growth->streamsMultiplier);
+        $this->assertSame(1.5, $growth->hoursMultiplier); // 2h then, 3h now
+        $this->assertSame(500, $growth->views);
+        $this->assertSame(500, last($growth->cumulativeViews));
+    }
+
+    public function test_flat_activity_reports_no_growth(): void
+    {
+        Carbon::setTestNow('2026-11-20 12:00:00');
+        $channel = Channel::factory()->create();
+
+        foreach (['2025-11-25', '2026-10-25'] as $day) {
+            Stream::factory()->for($channel)->create(['started_at' => "{$day} 18:00", 'ended_at' => "{$day} 19:00"]);
+        }
+
+        $growth = app(GrowthStats::class)->forLastYear();
+
+        $this->assertNull($growth->streamsMultiplier);
+        $this->assertNull($growth->hoursMultiplier);
     }
 
     public function test_hours_live_are_split_across_midnight(): void
