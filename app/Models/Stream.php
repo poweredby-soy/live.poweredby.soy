@@ -1,0 +1,95 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\StreamStatus;
+use Database\Factories\StreamFactory;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class Stream extends Model
+{
+    /** @use HasFactory<StreamFactory> */
+    use HasFactory;
+
+    /**
+     * Scheduled streams that are this far past their start time without
+     * going live are treated as stale and hidden.
+     */
+    public const STALE_AFTER_HOURS = 6;
+
+    protected $fillable = [
+        'video_id',
+        'title',
+        'thumbnail_url',
+        'status',
+        'scheduled_start_at',
+        'started_at',
+        'ended_at',
+        'viewers',
+        'peak_viewers',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'status' => StreamStatus::class,
+            'scheduled_start_at' => 'datetime',
+            'started_at' => 'datetime',
+            'ended_at' => 'datetime',
+            'viewers' => 'integer',
+            'peak_viewers' => 'integer',
+        ];
+    }
+
+    /** @return BelongsTo<Channel, $this> */
+    public function channel(): BelongsTo
+    {
+        return $this->belongsTo(Channel::class);
+    }
+
+    /** @return HasMany<ViewerSnapshot, $this> */
+    public function snapshots(): HasMany
+    {
+        return $this->hasMany(ViewerSnapshot::class);
+    }
+
+    /** Scheduled streams that haven't gone stale. */
+    #[Scope]
+    protected function upcoming(Builder $query): void
+    {
+        $query->where('status', StreamStatus::Upcoming)
+            ->where('scheduled_start_at', '>=', now()->subHours(self::STALE_AFTER_HOURS));
+    }
+
+    /** Streams whose status can still change and so need polling. */
+    #[Scope]
+    protected function tracked(Builder $query): void
+    {
+        $query->whereIn('status', [StreamStatus::Upcoming, StreamStatus::Live]);
+    }
+
+    /** "Today 19:25", "Tomorrow 14:00", "Sun 22 Nov 14:00" in the given timezone. */
+    public function scheduledLabel(string $tz): string
+    {
+        $at = $this->scheduled_start_at->setTimezone($tz);
+        $today = now($tz)->startOfDay();
+
+        $day = match (true) {
+            $at->isSameDay($today) => 'Today',
+            $at->isSameDay($today->copy()->addDay()) => 'Tomorrow',
+            default => $at->format('D j M'),
+        };
+
+        return $day.' '.$at->format('H:i');
+    }
+
+    public function url(): string
+    {
+        return 'https://www.youtube.com/watch?v='.$this->video_id;
+    }
+}

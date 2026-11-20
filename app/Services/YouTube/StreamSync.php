@@ -1,0 +1,163 @@
+<?php
+
+namespace App\Services\YouTube;
+
+use App\Enums\StreamStatus;
+use App\Models\Channel;
+use App\Models\Stream;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+
+/**
+ * One sync pass: make sure configured channels are resolved, look for new
+ * streams in each channel's uploads, then refresh every upcoming or live
+ * stream and record a viewer snapshot for those that are live.
+ *
+ * Cost per pass: 1 unit per channel + 1 unit per 50 tracked videos.
+ */
+class StreamSync
+{
+    /** @var array<string, Channel> video ID => channel whose uploads it was found in */
+    private array $discoveredIn = [];
+
+    public function __construct(private readonly YouTubeClient $youtube) {}
+
+    public function run(): SyncResult
+    {
+        $channels = $this->resolveChannels();
+
+        $candidateIds = $channels
+            ->flatMap(fn (Channel $channel) => $this->unseenVideoIds($channel))
+            ->merge(Stream::tracked()->pluck('video_id'))
+            ->unique()
+            ->values();
+
+        $videos = $this->youtube->videos($candidateIds->all());
+        $snapshots = 0;
+
+        foreach ($candidateIds as $videoId) {
+            $video = $videos->get($videoId);
+            $stream = Stream::firstWhere('video_id', $videoId);
+
+            if ($video === null) {
+                $this->handleMissing($stream);
+
+                continue;
+            }
+
+            if (! $video->isLivestream) {
+                // Regular uploads never turn into streams; don't spend quota on them again.
+                Cache::put($this->seenKey($videoId), true, now()->addDays(30));
+
+                continue;
+            }
+
+            $stream ??= new Stream(['video_id' => $videoId]);
+
+            if (! $stream->exists) {
+                $stream->channel()->associate($this->discoveredIn[$videoId]);
+            }
+
+            $stream->fill([
+                'title' => $video->title,
+                'thumbnail_url' => $video->thumbnailUrl,
+                'status' => $video->status(),
+                'scheduled_start_at' => $video->scheduledStartAt,
+                'started_at' => $video->startedAt,
+                'ended_at' => $video->endedAt,
+                'viewers' => $video->status() === StreamStatus::Live ? $video->concurrentViewers : null,
+            ]);
+
+            if ($stream->viewers !== null) {
+                $stream->peak_viewers = max($stream->peak_viewers ?? 0, $stream->viewers);
+            }
+
+            $stream->save();
+
+            if ($stream->viewers !== null) {
+                $stream->snapshots()->create([
+                    'viewers' => $stream->viewers,
+                    'captured_at' => now(),
+                ]);
+                $snapshots++;
+            }
+        }
+
+        return new SyncResult(
+            channels: $channels->count(),
+            videosChecked: $candidateIds->count(),
+            live: Stream::where('status', StreamStatus::Live)->count(),
+            upcoming: Stream::upcoming()->count(),
+            snapshots: $snapshots,
+        );
+    }
+
+    /** @return Collection<int, Channel> */
+    private function resolveChannels(): Collection
+    {
+        foreach (config('streams.channels') as $handle) {
+            $channel = Channel::firstOrCreate(['handle' => $handle]);
+
+            if ($channel->youtube_id !== null) {
+                continue;
+            }
+
+            $info = $this->youtube->channelByHandle($handle);
+
+            if ($info === null) {
+                logger()->warning("YouTube channel {$handle} not found.");
+
+                continue;
+            }
+
+            $channel->update([
+                'youtube_id' => $info->id,
+                'uploads_playlist_id' => $info->uploadsPlaylistId,
+                'title' => $info->title,
+                'thumbnail_url' => $info->thumbnailUrl,
+            ]);
+        }
+
+        return Channel::whereIn('handle', config('streams.channels'))
+            ->whereNotNull('uploads_playlist_id')
+            ->get();
+    }
+
+    /** @return list<string> */
+    private function unseenVideoIds(Channel $channel): array
+    {
+        $ids = $this->youtube->latestVideoIds($channel->uploads_playlist_id);
+
+        foreach ($ids as $id) {
+            $this->discoveredIn[$id] = $channel;
+        }
+
+        $known = Stream::whereIn('video_id', $ids)->pluck('video_id')->all();
+
+        return array_values(array_filter(
+            $ids,
+            fn (string $id) => ! in_array($id, $known, true) && ! Cache::has($this->seenKey($id)),
+        ));
+    }
+
+    /**
+     * A tracked video the API no longer returns was deleted or made private.
+     */
+    private function handleMissing(?Stream $stream): void
+    {
+        match ($stream?->status) {
+            StreamStatus::Upcoming => $stream->delete(),
+            StreamStatus::Live => $stream->update([
+                'status' => StreamStatus::Ended,
+                'ended_at' => now(),
+                'viewers' => null,
+            ]),
+            default => null,
+        };
+    }
+
+    private function seenKey(string $videoId): string
+    {
+        return "youtube:seen:{$videoId}";
+    }
+}

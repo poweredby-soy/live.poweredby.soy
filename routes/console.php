@@ -1,8 +1,6 @@
 <?php
 
-use Illuminate\Foundation\Inspiring;
-use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
 
-Artisan::command('inspire', function () {
-    $this->comment(Inspiring::quote());
-})->purpose('Display an inspiring quote');
+// ~3 channels x 720 runs + 720 = roughly 2,900 of the 10,000 daily quota units.
+Schedule::command('streams:sync')->everyTwoMinutes()->withoutOverlapping();
