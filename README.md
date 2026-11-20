@@ -45,15 +45,22 @@ total views hourly for streams that ended in the last 7 days.
 
 ## Quota
 
-Each full sync costs 1 unit per channel (uploads playlist) plus 1 unit per 50
-upcoming/live videos, so roughly `(channels + 1) × 720` units a day at the
-2-minute interval. The live poll costs 1 unit per call and only calls the API
-while someone is live: at most 2,880 units a day. The free quota is 10,000, which leaves room for about 8 channels
-with the live poll running all day; past that, discovery needs a cheaper source (e.g. the channel RSS
-feeds) or a longer interval.
+New streams are found through each channel's free RSS feed. YouTube caches
+those feeds for a few minutes, so each channel also gets the paid uploads
+check (1 unit) every 10 minutes, and right away if its feed fails.
+
+Per day, roughly:
+
+- 720 units: the batched lookup of live/scheduled videos every 2 minutes
+- 144 units per channel: the 10-minute uploads check
+- up to 2,880 units: the 30-second live poll, only while someone is live
+
+So 7 channels is about 4,600 of the free 10,000, with room for about 40
+channels. `php artisan streams:channels` shows the current estimate.
 
 ## Caveats
 
 - If a streamer hides their live viewer count, there's nothing to record.
-- Unscheduled streams show up on the next sync (within 2 minutes).
+- Scheduled streams show up within 2 minutes. A stream started without
+  being scheduled can take up to 10 minutes, because of RSS feed caching.
 - Daily history starts the day you deploy.

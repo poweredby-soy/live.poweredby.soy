@@ -59,7 +59,7 @@ class StreamSyncTest extends TestCase
         $this->artisan('streams:sync');
         $this->artisan('streams:sync');
 
-        $videoCalls = Http::recorded(fn (Request $r) => str_contains($r->url(), '/videos'));
+        $videoCalls = Http::recorded(fn (Request $r) => str_contains($r->url(), 'youtube/v3/videos'));
         $this->assertCount(1, $videoCalls, 'Second sync should not request videos at all.');
     }
 
@@ -176,7 +176,7 @@ class StreamSyncTest extends TestCase
 
         // Walk stopped at the 3-year-old video instead of requesting page 3.
         $this->assertCount(2, Http::recorded(fn (Request $r) => str_contains($r->url(), 'playlistItems')));
-        $videoRequest = Http::recorded(fn (Request $r) => str_contains($r->url(), '/videos'))->first()[0];
+        $videoRequest = Http::recorded(fn (Request $r) => str_contains($r->url(), 'youtube/v3/videos'))->first()[0];
         $this->assertStringNotContainsString('ancient', $videoRequest['id']);
     }
 
@@ -212,9 +212,42 @@ class StreamSyncTest extends TestCase
         $this->artisan('streams:poll-live')->assertSuccessful();
 
         $this->assertSame(321, Stream::firstWhere('video_id', 'live1')->viewers);
-        $request = Http::recorded(fn (Request $r) => str_contains($r->url(), '/videos'))->first()[0];
+        $request = Http::recorded(fn (Request $r) => str_contains($r->url(), 'youtube/v3/videos'))->first()[0];
         $this->assertSame('live1', $request['id']);
         $this->assertNotNull(Cache::get(StreamSync::LAST_SYNC_KEY));
+    }
+
+    public function test_discovery_uses_the_feed_and_the_paid_check_only_every_ten_minutes(): void
+    {
+        Channel::sole()->update(['youtube_id' => 'UCpixie', 'uploads_playlist_id' => 'UUpixie']);
+        $this->fakeYouTube(playlist: [], videos: [$this->video('new1', scheduled: '+1 day')], feed: []);
+
+        $this->artisan('streams:sync');
+        $this->assertCount(1, Http::recorded(fn (Request $r) => str_contains($r->url(), 'playlistItems')));
+
+        // A stream that only the feed knows about yet is still found.
+        $this->fakeYouTube(playlist: [], videos: [$this->video('new1', scheduled: '+1 day')], feed: ['new1']);
+        $this->artisan('streams:sync');
+
+        $this->assertDatabaseHas('streams', ['video_id' => 'new1']);
+        $this->assertCount(1, Http::recorded(fn (Request $r) => str_contains($r->url(), 'playlistItems')), 'No second paid check within 10 minutes.');
+        $this->assertCount(2, Http::recorded(fn (Request $r) => str_contains($r->url(), 'feeds/videos.xml')));
+
+        $this->travel(11)->minutes();
+        $this->artisan('streams:sync');
+        $this->assertCount(2, Http::recorded(fn (Request $r) => str_contains($r->url(), 'playlistItems')));
+    }
+
+    public function test_a_failing_feed_falls_back_to_the_uploads_playlist_every_time(): void
+    {
+        Channel::sole()->update(['youtube_id' => 'UCpixie', 'uploads_playlist_id' => 'UUpixie']);
+        $this->fakeYouTube(playlist: ['live1'], videos: [$this->video('live1', started: '-1 hour', viewers: 10)], feedFails: true);
+
+        $this->artisan('streams:sync');
+        $this->artisan('streams:sync');
+
+        $this->assertDatabaseHas('streams', ['video_id' => 'live1']);
+        $this->assertCount(2, Http::recorded(fn (Request $r) => str_contains($r->url(), 'playlistItems')));
     }
 
     public function test_it_fails_clearly_without_an_api_key(): void
@@ -234,16 +267,20 @@ class StreamSyncTest extends TestCase
 
     private bool $faked = false;
 
+    /** @var list<string>|null video IDs in the RSS feed; null makes the feed fail */
+    private ?array $feed = [];
+
     /**
      * Set what the fake API returns. Can be called again mid-test.
      *
      * @param  list<string>  $playlist
      * @param  list<array<string, mixed>>  $videos
      */
-    private function fakeYouTube(array $playlist, array $videos): void
+    private function fakeYouTube(array $playlist, array $videos, ?array $feed = null, bool $feedFails = false): void
     {
         $this->playlist = $playlist;
         $this->videos = $videos;
+        $this->feed = $feedFails ? null : ($feed ?? $playlist);
 
         if ($this->faked) {
             return;
@@ -251,6 +288,9 @@ class StreamSyncTest extends TestCase
         $this->faked = true;
 
         Http::fake([
+            'www.youtube.com/feeds/videos.xml*' => fn () => $this->feed === null
+                ? Http::response('Not found', 404)
+                : Http::response($this->feedXml($this->feed)),
             'www.googleapis.com/youtube/v3/channels*' => Http::response(['items' => [[
                 'id' => 'UCpixie',
                 'snippet' => ['title' => 'Pixie', 'thumbnails' => ['default' => ['url' => 'https://img/p.jpg']]],
@@ -265,6 +305,14 @@ class StreamSyncTest extends TestCase
                 return Http::response(['items' => array_values(array_filter($this->videos, fn ($v) => in_array($v['id'], $ids)))]);
             },
         ]);
+    }
+
+    /** @param list<string> $ids */
+    private function feedXml(array $ids): string
+    {
+        $entries = implode('', array_map(fn ($id) => "<entry><yt:videoId>{$id}</yt:videoId><title>{$id}</title></entry>", $ids));
+
+        return '<?xml version="1.0" encoding="UTF-8"?><feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">'.$entries.'</feed>';
     }
 
     /** @return array<string, mixed> */

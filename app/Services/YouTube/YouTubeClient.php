@@ -4,14 +4,16 @@ namespace App\Services\YouTube;
 
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
 /**
- * Thin wrapper around the YouTube Data API v3. Every method here costs
- * 1 quota unit per call (the free daily quota is 10,000).
+ * Thin wrapper around the YouTube Data API v3 (each API method costs 1
+ * quota unit per call; the free daily quota is 10,000) and the free
+ * per-channel RSS feed.
  */
 class YouTubeClient
 {
@@ -27,6 +29,45 @@ class YouTubeClient
         ])['items'][0] ?? null;
 
         return $item ? ChannelInfo::fromApi($item) : null;
+    }
+
+    /**
+     * Newest video IDs from a channel's public RSS feed (the latest 15
+     * uploads, including scheduled and live streams). Free: no API key or
+     * quota. Returns null when the feed can't be fetched or parsed.
+     *
+     * @return list<string>|null
+     */
+    public function feedVideoIds(string $channelId): ?array
+    {
+        try {
+            $response = Http::timeout(10)
+                ->get('https://www.youtube.com/feeds/videos.xml', ['channel_id' => $channelId]);
+        } catch (ConnectionException) {
+            return null;
+        }
+
+        if (! $response->successful()) {
+            return null;
+        }
+
+        $previous = libxml_use_internal_errors(true);
+        $xml = simplexml_load_string($response->body());
+        libxml_use_internal_errors($previous);
+
+        if ($xml === false) {
+            return null;
+        }
+
+        $ids = [];
+        foreach ($xml->entry as $entry) {
+            $id = (string) $entry->children('http://www.youtube.com/xml/schemas/2015')->videoId;
+            if ($id !== '') {
+                $ids[] = $id;
+            }
+        }
+
+        return $ids;
     }
 
     /**

@@ -14,12 +14,16 @@ use Illuminate\Support\Facades\Cache;
  * stream and record a viewer snapshot for those that are live. Recently
  * ended streams get their total views refreshed hourly.
  *
- * Cost per pass: 1 unit per channel + 1 unit per 50 tracked videos.
+ * Cost per pass: 1 unit per 50 tracked videos. Discovery reads free RSS
+ * feeds, plus a paid uploads check per channel every 10 minutes.
  */
 class StreamSync
 {
     /** Cache key holding the Unix time of the last successful refresh. */
     public const LAST_SYNC_KEY = 'streams:last-sync';
+
+    /** How often each channel still gets the paid uploads check behind the RSS feed. */
+    public const PAID_CHECK_MINUTES = 10;
 
     /** @var array<string, Channel> video ID => channel whose uploads it was found in */
     private array $discoveredIn = [];
@@ -172,7 +176,7 @@ class StreamSync
     /** @return list<string> */
     private function unseenVideoIds(Channel $channel): array
     {
-        $ids = $this->youtube->latestVideoIds($channel->uploads_playlist_id);
+        $ids = $this->discover($channel);
 
         foreach ($ids as $id) {
             $this->discoveredIn[$id] = $channel;
@@ -184,6 +188,35 @@ class StreamSync
             $ids,
             fn (string $id) => ! in_array($id, $known, true) && ! Cache::has($this->seenKey($id)),
         ));
+    }
+
+    /**
+     * Recent video IDs for a channel. The free RSS feed is the main source.
+     * YouTube caches it for a few minutes, so a stream started without being
+     * scheduled can show up late; as a safety net the paid uploads check
+     * (1 unit) still runs at most once per PAID_CHECK_MINUTES per channel,
+     * and immediately whenever the feed fails.
+     *
+     * @return list<string>
+     */
+    private function discover(Channel $channel): array
+    {
+        $fromFeed = $this->youtube->feedVideoIds($channel->youtube_id);
+
+        if ($fromFeed === null) {
+            logger()->warning("RSS feed failed for {$channel->handle}; using the uploads playlist.");
+        }
+
+        $paidCheckDue = Cache::add("youtube:paid-check:{$channel->id}", true, now()->addMinutes(self::PAID_CHECK_MINUTES));
+
+        if ($fromFeed !== null && ! $paidCheckDue) {
+            return $fromFeed;
+        }
+
+        return array_values(array_unique([
+            ...($fromFeed ?? []),
+            ...$this->youtube->latestVideoIds($channel->uploads_playlist_id),
+        ]));
     }
 
     /**

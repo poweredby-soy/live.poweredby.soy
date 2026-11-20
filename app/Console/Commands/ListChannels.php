@@ -20,9 +20,10 @@ class ListChannels extends Command
             $channels->map(fn (Channel $c) => [$c->handle, $c->title ?? '(unresolved)', $c->streams_count]),
         );
 
-        // Full sync every 2 min: 1 unit per channel + ~1 for the batched video lookup.
-        // Live poll every 30 s, only while someone is live: up to 2,880 a day.
-        $sync = ($channels->count() + 1) * 720;
+        // Per day: the batched video lookup every 2 min (~720), a paid uploads
+        // check per channel every 10 min (144 each; RSS covers the rest), and
+        // the 30-second live poll while someone is live (up to 2,880).
+        $sync = 720 + $channels->count() * 144;
         $this->line(sprintf(
             'Estimated quota: ~%s units/day for syncing + up to 2,880 for live polling = ~%s of 10,000.',
             number_format($sync),
