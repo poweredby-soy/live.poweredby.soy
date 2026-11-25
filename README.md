@@ -72,7 +72,7 @@ Per day, roughly:
 - 144 units per channel: the 10-minute uploads check
 - up to 2,880 units: the 30-second live poll, only while someone is live
 
-So 7 channels is about 4,600 of the free 10,000, with room for about 40
+So 9 channels is about 4,900 of the free 10,000, with room for about 40
 channels. `php artisan streams:channels` shows the current estimate.
 
 ## Caveats
