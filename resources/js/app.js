@@ -4,6 +4,9 @@
 import { renderNotifyButton } from './notifications';
 
 const POLL_MS = 15_000;
+// A background tab only needs its icon kept current, and Chrome throttles its timers
+// to once a minute anyway.
+const HIDDEN_POLL_MS = 60_000;
 const COUNT_MS = 900;
 
 const readCounts = (root) =>
@@ -39,15 +42,20 @@ function swapIcons(fresh) {
     document.head.append(...icons(fresh));
 }
 
+let lastFetch = 0;
+
 async function refresh() {
-    if (document.hidden) return;
+    if (document.hidden && Date.now() - lastFetch < HIDDEN_POLL_MS) return;
+    lastFetch = Date.now();
     try {
         const response = await fetch(location.href, { headers: { Accept: 'text/html' } });
         if (!response.ok) return;
         const fresh = new DOMParser().parseFromString(await response.text(), 'text/html');
+        swapIcons(fresh);
+        // Nobody sees the board in a background tab; it catches up when shown again.
+        if (document.hidden) return;
         const before = readCounts(document);
         document.title = fresh.title;
-        swapIcons(fresh);
         document.body.replaceWith(fresh.body);
         animateCounts(before);
         tick();
