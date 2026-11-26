@@ -1,6 +1,8 @@
 // Keeps the board live without reloads: fetch fresh markup every few seconds,
 // swap it in, and count changed numbers up or down to their new values.
 
+import { renderNotifyButton } from './notifications';
+
 const POLL_MS = 15_000;
 const COUNT_MS = 900;
 
@@ -39,6 +41,7 @@ async function refresh() {
         document.body.replaceWith(fresh.body);
         animateCounts(before);
         tick();
+        renderNotifyButton();
     } catch {
         // Offline or the server is restarting: keep showing the last good state.
     }

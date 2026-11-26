@@ -7,7 +7,8 @@ combined audience right now, what's scheduled, and how the group's streaming
 has grown over the year. It frames everything as a team effort: shared totals
 lead, and every live channel gets an equal card.
 
-The page updates itself every 15 seconds without reloading.
+The page updates itself every 15 seconds without reloading. Visitors can
+turn on browser notifications to hear when a streamer goes live.
 
 ## Setup
 
@@ -15,9 +16,11 @@ The page updates itself every 15 seconds without reloading.
    create an **API key** (restrict it to that API).
 2. `cp .env.example .env` and set `YOUTUBE_API_KEY`.
 3. `composer install && npm ci && npm run build && php artisan key:generate && php artisan migrate`
-4. `php artisan streams:sync` once: it looks up the channels in
+4. `php artisan webpush:vapid` once, for the browser notification keys. Keep
+   them: changing them later silently breaks every existing subscription.
+5. `php artisan streams:sync` once: it looks up the channels in
    `config/streams.php` and backfills their past streams.
-5. Cron, so the scheduler runs the full sync every 2 minutes and the live
+6. Cron, so the scheduler runs the full sync every 2 minutes and the live
    viewer poll every 30 seconds:
 
    ```

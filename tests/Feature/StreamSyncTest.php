@@ -5,11 +5,13 @@ namespace Tests\Feature;
 use App\Enums\StreamStatus;
 use App\Models\Channel;
 use App\Models\Stream;
+use App\Notifications\StreamWentLive;
 use App\Services\YouTube\StreamSync;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 class StreamSyncTest extends TestCase
@@ -264,6 +266,26 @@ class StreamSyncTest extends TestCase
 
         $this->assertDatabaseHas('streams', ['video_id' => 'live1']);
         $this->assertCount(2, Http::recorded(fn (Request $r) => str_contains($r->url(), 'playlistItems')));
+    }
+
+    public function test_a_stream_going_live_is_pushed_once(): void
+    {
+        Notification::fake();
+        $channel = Channel::sole();
+        $channel->update(['youtube_id' => 'UCpixie', 'uploads_playlist_id' => 'UUpixie']);
+        Stream::factory()->for($channel)->upcoming()->create(['video_id' => 'soon1']);
+        Stream::factory()->for($channel)->live()->create(['video_id' => 'live1']);
+
+        $this->fakeYouTube(playlist: ['soon1', 'live1', 'soon2'], videos: [
+            $this->video('soon1', started: '-1 minute', viewers: 5),
+            $this->video('live1', started: '-1 hour', viewers: 80),
+            $this->video('soon2', scheduled: '+1 day'),
+        ]);
+        $this->artisan('streams:sync');
+        $this->artisan('streams:sync');
+
+        Notification::assertSentOnDemandTimes(StreamWentLive::class, 1);
+        Notification::assertSentOnDemand(StreamWentLive::class, fn (StreamWentLive $n) => $n->stream->video_id === 'soon1');
     }
 
     public function test_it_fails_clearly_without_an_api_key(): void

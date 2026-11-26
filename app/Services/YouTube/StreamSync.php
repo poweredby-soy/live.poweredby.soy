@@ -5,17 +5,21 @@ namespace App\Services\YouTube;
 use App\Enums\StreamStatus;
 use App\Models\Channel;
 use App\Models\Stream;
+use App\Notifications\StreamWentLive;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
+use NotificationChannels\WebPush\PushSubscription;
 
 /**
  * One sync pass: make sure configured channels are resolved (backfilling
  * new ones), look for new
  * streams in each channel's uploads, then refresh every upcoming or live
- * stream and record a viewer snapshot for those that are live. Recently
- * ended streams get their total views refreshed hourly.
+ * stream and record a viewer snapshot for those that are live. A stream
+ * going live is pushed to every subscribed browser. Recently ended streams
+ * get their total views refreshed hourly.
  *
  * Cost per pass: 1 unit per 50 tracked videos. Discovery reads free RSS
  * feeds, plus a paid uploads check per channel every 10 minutes.
@@ -139,7 +143,13 @@ class StreamSync
             $stream->peak_viewers = max($stream->peak_viewers ?? 0, $stream->viewers);
         }
 
+        $wentLive = $stream->status === StreamStatus::Live && $stream->getOriginal('status') !== StreamStatus::Live;
+
         $stream->save();
+
+        if ($wentLive) {
+            Notification::route('WebPush', PushSubscription::all())->notify(new StreamWentLive($stream));
+        }
 
         return $stream;
     }

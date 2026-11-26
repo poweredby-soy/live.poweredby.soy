@@ -156,7 +156,10 @@
                     <span class="size-1.5 rounded-full bg-lime-400" data-pulse></span>
                     <span data-updated>Updated {{ $lastSync?->diffForHumans() ?? 'never' }}</span>
                 </p>
-                <a href="{{ config('streams.repository') }}" target="_blank" rel="noopener" class="hover:text-neutral-300">Source on GitHub</a>
+                <span class="flex items-center gap-3">
+                    <button type="button" data-notify hidden class="cursor-pointer uppercase tracking-[0.3em] hover:text-neutral-300 aria-pressed:text-lime-400"></button>
+                    <a href="{{ config('streams.repository') }}" target="_blank" rel="noopener" class="hover:text-neutral-300">Source on GitHub</a>
+                </span>
             </footer>
         </div>
     </section>
