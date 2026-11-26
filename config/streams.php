@@ -17,6 +17,8 @@ return [
         '@DieRadikaleVeganerin',
         '@John.AR.Activism',
         '@vegangaze',
+        '@jemlettuce',
+        '@jackhiggs269',
     ],
 
     /*

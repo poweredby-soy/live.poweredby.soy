@@ -43,6 +43,24 @@ class DashboardTest extends TestCase
             ->assertDontSee('Replaced schedule');
     }
 
+    public function test_offline_channels_are_ordered_by_next_then_latest_stream(): void
+    {
+        $never = Channel::factory()->create(['title' => 'Never streamed']);
+        $longAgo = Channel::factory()->create(['title' => 'Streamed long ago']);
+        $later = Channel::factory()->create(['title' => 'Scheduled later']);
+        $recent = Channel::factory()->create(['title' => 'Streamed recently']);
+        $soon = Channel::factory()->create(['title' => 'Scheduled soon']);
+
+        Stream::factory()->for($longAgo)->create(['started_at' => now()->subMonth(), 'ended_at' => now()->subMonth()->addHour()]);
+        Stream::factory()->for($recent)->create(['started_at' => now()->subDay(), 'ended_at' => now()->subDay()->addHour()]);
+        Stream::factory()->for($later)->upcoming()->create(['scheduled_start_at' => now()->addDays(3)]);
+        Stream::factory()->for($soon)->upcoming()->create(['scheduled_start_at' => now()->addHour()]);
+
+        $this->get('/')->assertSeeInOrder([
+            'Scheduled soon', 'Scheduled later', 'Streamed recently', 'Streamed long ago', 'Never streamed',
+        ]);
+    }
+
     public function test_it_renders_before_anything_is_synced(): void
     {
         $this->get('/')->assertOk()->assertSee("Nobody's live right now", false)->assertSee('Updated never');

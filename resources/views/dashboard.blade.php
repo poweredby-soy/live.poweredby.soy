@@ -2,7 +2,11 @@
     use Illuminate\Support\Number;
 
     $liveChannels = $channels->filter(fn ($c) => $c->liveStream)->values();
-    $offChannels = $channels->reject(fn ($c) => $c->liveStream)->values();
+    // Soonest scheduled stream first, then the most recently streamed, then channels with no streams.
+    $offChannels = $channels->reject(fn ($c) => $c->liveStream)
+        ->sort(fn ($a, $b) => [$a->nextStream === null, $a->nextStream?->scheduled_start_at, $b->lastStream?->ended_at]
+            <=> [$b->nextStream === null, $b->nextStream?->scheduled_start_at, $a->lastStream?->ended_at])
+        ->values();
     $streamsPerWeek = $year->together('streams');
     $short = fn (int|float $n) => Number::abbreviate($n, maxPrecision: 1);
     // "1.9× as many" reads better than "+90%"; small gains read better as a percentage.
