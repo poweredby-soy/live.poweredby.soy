@@ -30,6 +30,15 @@ function animateCounts(before) {
     });
 }
 
+// The tab icon turns red while anyone is live. Swap whole elements, and only on a
+// change: Firefox ignores an href change on an existing icon link.
+function swapIcons(fresh) {
+    const icons = (doc) => [...doc.querySelectorAll('link[rel="icon"]')];
+    if (icons(fresh)[0]?.href === icons(document)[0]?.href) return;
+    icons(document).forEach((el) => el.remove());
+    document.head.append(...icons(fresh));
+}
+
 async function refresh() {
     if (document.hidden) return;
     try {
@@ -38,6 +47,7 @@ async function refresh() {
         const fresh = new DOMParser().parseFromString(await response.text(), 'text/html');
         const before = readCounts(document);
         document.title = fresh.title;
+        swapIcons(fresh);
         document.body.replaceWith(fresh.body);
         animateCounts(before);
         tick();
