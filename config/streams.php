@@ -19,6 +19,7 @@ return [
         '@vegangaze',
         '@jemlettuce',
         '@jackhiggs269',
+        '@plantgeezer',
     ],
 
     /*
